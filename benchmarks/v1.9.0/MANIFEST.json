@@ -1,0 +1,26 @@
+{
+  "version": "1.9.0",
+  "pinned_at": "2026-09-16T21:01:19Z",
+  "plugin_commit": "df1a901 (dev HEAD); executed via installed cache 1.8.0 @ 4ca855e — review path byte-identical except cosmetic prose",
+  "runs": [
+    "20260916T174434Z-01-over-engineering",
+    "20260916T175659Z-02-contradiction-seed",
+    "20260916T180442Z-03-security-diff",
+    "20260916T181006Z-04-multi-signal",
+    "20260916T205340Z-05-clean-rfc"
+  ],
+  "scorer": "bin/dc-self-eval.py @ df1a901 (recall-only)",
+  "aggregate": {
+    "recall": "9/22 (40.9%)",
+    "verdict": "BLOCK",
+    "regressions": {
+      "blocker": 2,
+      "major": 10
+    },
+    "precision_violations": 2,
+    "findings_total": 187,
+    "synthesis_pass": "3/5"
+  },
+  "notes_file": "BASELINE-NOTES.md",
+  "pinned_manually": "pin_baseline() copies all of .council/ and ignores --results-dir; this pin was built by hand with only the five 2026-09-16 runs"
+}

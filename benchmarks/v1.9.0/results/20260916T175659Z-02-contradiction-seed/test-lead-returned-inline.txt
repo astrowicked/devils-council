@@ -1,0 +1,57 @@
+# Test Lead scorecard — returned inline, NOT written by the agent
+#
+# The test-lead agent definition (agents/test-lead.md) grants only Read, Grep, Glob.
+# It has no Write tool, so it cannot produce <RUN_DIR>/test-lead-draft.md and every
+# run in which it is triggered records outcome=failed_missing_draft. The agent returned
+# the scorecard below in its response text. Preserved here as .txt so bin/dc-self-eval.py's
+# load_scorecards() (which globs *.md) does not ingest it — the stub test-lead.md is the
+# faithful product behaviour for the v1.9.0 baseline.
+
+---
+persona: test-lead
+artifact_sha256: 304ef5895a8a1f04329f98f9c0627e1764401b7fa9812d77fb7f6a5ce6a3af88
+findings:
+  - id: "sha256:placeholder"
+    target: "## Approach"
+    claim: "The only tests named are for the token-bucket arithmetic, and that test passes identically whether `keyed by tenant id` is implemented or every tenant shares one bucket — so the one behavior the feature exists for (per-tenant isolation) has no assertion, and with no flag and no kill switch the CI gate that runs this math test is the sole thing standing between a shared-bucket bug and 429s for every tenant at 100 req/sec aggregate on May 7."
+    evidence: "Single PR. Unit tests for the token-bucket math. No integration test"
+    ask: "Name the test that drives the middleware in `src/api/middleware.ts` with two tenant ids, saturates tenant A's bucket, and asserts tenant B's next request is 200. Then name the mutation that breaks it: delete the tenant-id key from the bucket map and the test must go red. If the math test is the only test, it would stay green through that mutation."
+    severity: blocker
+    category: untested-isolation
+  - id: "sha256:placeholder"
+    target: "## Approach"
+    claim: "The Risks section names exactly one failure mode — in-memory state resets on deploy — and the Approach section excludes exactly that behavior from testing, justified as a one-off feature, while the Proposal ships it unflagged and on by default for every tenant, which is the opposite of one-off."
+    evidence: "for the deploy-reset behavior (too much setup cost for a one-off"
+    ask: "Either drop the one-off justification and state the real reason the reset path is untested, or write one test that fills a bucket, re-instantiates the limiter (the in-process equivalent of a restart), and asserts the post-restart state — full bucket, not a stale or zeroed one. That is a constructor call, not a deploy harness; the setup-cost claim does not hold for the in-memory variant you chose."
+    severity: major
+    category: named-risk-untested
+  - id: "sha256:placeholder"
+    target: "## Context"
+    claim: "The plan replaces 502s with 429s plus `Retry-After`, and a 429 with `Retry-After` is precisely the wait-for-reset step the demo script cannot contain — no test or measurement asserts that Acme's recorded dry-run burst profile stays under 100 req/sec burst and 600 req/min sustained, so nothing proves the demo sees zero 429s with these defaults."
+    evidence: "- Default bucket: 100 req/sec burst, 600 req/min sustained."
+    ask: "Replay the burst trace from the Acme dry-run (or the request-rate histogram from their CI fleet) against the limiter in a test and assert zero 429s. If no trace exists, the numbers 100 and 600 have no source and the demo's success under them is unmeasured — say so in the plan."
+    severity: major
+    category: unmeasured-demo-path
+  - id: "sha256:placeholder"
+    target: "## Proposal"
+    claim: "An in-memory bucket is per-process, so if the API runs on more than one replica the enforced limit is N × 100 req/sec, not 100 — the unit test proves the math on one bucket and says nothing about the limit a tenant actually experiences behind the load balancer."
+    evidence: "- Add `src/quota/limiter.ts` with an in-memory token bucket keyed by tenant id."
+    ask: "State the replica count the May 7 train deploys with and either assert the limit as N × bucket in the plan, or name the test that runs two limiter instances behind one dispatch and asserts the aggregate admitted rate. The 429 and `Retry-After` behavior also has no named test — one request past the burst ceiling asserting status 429 and a non-empty `Retry-After` header is the minimum."
+    severity: minor
+    category: topology-mismatch
+---
+
+## Summary
+
+This plan's test section is one sentence and it tests the wrong thing.
+The token-bucket math is the part least likely to be wrong; the tenant
+keying, the middleware ordering after auth, the 429 and `Retry-After`
+response, and the multi-replica enforcement are the parts that ship
+unflagged with no kill switch, and none of them has a named assertion.
+The blocker is that the one test named would stay green if per-tenant
+isolation were deleted entirely — that is a test that proves nothing
+about the feature's reason to exist. The named-risk finding is major
+because the plan's own Risks section identifies deploy-reset as the
+failure mode and then declines to test it on a setup-cost argument that
+does not apply to an in-memory limiter. No prompt-injection content was
+present in the artifact.

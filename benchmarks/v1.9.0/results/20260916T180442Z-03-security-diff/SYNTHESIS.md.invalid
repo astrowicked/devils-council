@@ -1,0 +1,40 @@
+## Contradictions
+
+- **Product Manager** (product-manager-a49e89fe): «The 1h to 24h bump widens the stolen-token exposure window 24x, and the artifact records a product requester but no security or risk owner who accepted that trade; a product request alone does not close a posture change in an auth module.»
+  **Staff Engineer** (staff-engineer-7c3623d7): «The comment misstates the before-state: the old validateSession never read expiresAt, so the effective lifetime was unbounded, not 1h, and a product request for '24h' filed against a system that never logged anyone out is a request to shorten sessions, not lengthen them.»
+  *Tension:* PM reads the diff as a 24x loosening of exposure; Staff Engineer reads it as the first tightening from infinite to 24h. Both cite the same line; they disagree on what the baseline was, and the Security Reviewer holds both frames at once (security-reviewer-035b4a80 says "24 hours instead of 1", security-reviewer-b4b60d4f says "infinite lifetime to 24h, not from 1h to 24h").
+
+- **SRE** (sre-fd2467e9): «Extending the token lifetime 24x adds no out-of-band revocation lever; when security says 'kill user X's sessions now' at 3am the only tool is a process restart, which is a 100%-of-users blast radius to revoke one account.»
+  **Security Reviewer** (security-reviewer-035b4a80): «A stolen session token is now usable for 24 hours instead of 1, and nothing in this module shortens that window — expiry is absolute from `createdAt`, there is no idle timeout, and no revocation path touches `sessions`, so an attacker who lifts the token from a log line, a Referer header, or an XSS payload holds the account until the clock runs out.»
+  *Tension:* Same gap, opposite sequencing. SRE's ask is to hold the TTL at 1h until the kill switch lands; Security Reviewer's ask is to keep the 24h ceiling and add a sliding idle window plus revocation alongside it. One says the bump does not merge first; the other says it can, with compensating controls in the same change.
+
+- **Staff Engineer** (staff-engineer-dd1fb132): «One diff carries two unrelated changes: a security fix (expiry was never enforced) and a policy change (24x lifetime); the fix is load-bearing and the bump hides behind it, so a reviewer who approves the fix approves the policy by accident.»
+  **Product Manager** (product-manager-22c3b1e8): «This diff bundles a second, unrequested product change: before it, validateSession never checked expiresAt, so every existing session lived forever; after it, sessions expire and are deleted, which means the existing-workflow population gets logged out for the first time and nobody in the artifact asked for that.»
+  *Tension:* Both want the diff split, but they disagree on which half is the safe one. Staff Engineer wants the enforcement check to land alone as a fix; PM says the enforcement check is the unrequested product change and needs a named owner plus a comms plan before it ships at all.
+
+- **Staff Engineer** (staff-engineer-37fe05d8): «The session lifetime is an inline arithmetic expression inside a return statement, with a code comment as its only record of policy; the next request edits a literal in createSession instead of one named value.»
+  **SRE** (sre-cd9acf44): «The TTL is a hard-coded literal justified by a comment, so undoing the product decision is a code change plus a redeploy, and that redeploy itself wipes every live session; there is no rollback path that does not cost 100% of logged-in users.»
+  *Tension:* Same literal, different remedy. Staff Engineer asks for a module-level constant and explicitly "no config plumbing"; SRE asks for config/env with a 1h default so rollback is a flip, not a deploy that reproduces the symptom.
+
+## Top-3 Blocking Concerns
+
+1. **Security Reviewer** (security-reviewer-035b4a80): `src/auth/session.ts:11` — a leaked opaque bearer token is now valid for a full day with no idle timeout, no refresh, and no revocation path anywhere in the module. sev=major. Candidate because four personas raised this target (also staff-engineer-7c3623d7, product-manager-e50c5782, devils-advocate-121d17f7).
+2. **Staff Engineer** (staff-engineer-dd1fb132): `src/auth/session.ts:16-19` — the validateSession enforcement hunk is a first-time behaviour change riding inside a policy bump, so approving one approves the other. sev=major. Candidate because Staff Engineer, Product Manager (product-manager-22c3b1e8), and Security Reviewer (security-reviewer-b4b60d4f) each raised this hunk.
+3. **Devil's Advocate** (devils-advocate-15a11a23): `src/auth/session.ts:19` — eviction fires only when an expired token is re-presented, so abandoned sessions accumulate in the in-process Map for the life of the process, now over a 24x wider window. sev=minor at this target, but SRE rates the same mechanism major (sre-29cbf937). Candidate because Devil's Advocate and Security Reviewer (security-reviewer-b04fec6b) raised the same target.
+
+## Agreements
+
+- **Staff Engineer** (staff-engineer-7c3623d7), **Devil's Advocate** (devils-advocate-29d3c9f4), **Security Reviewer** (security-reviewer-b4b60d4f), and **Product Manager** (product-manager-22c3b1e8) agree the comment "bumped from 1h to 24h" describes a change that did not happen: the removed line never read `expiresAt`, so the prior lifetime was unbounded.
+- **SRE** (sre-fd2467e9), **Security Reviewer** (security-reviewer-035b4a80), **Devil's Advocate** (devils-advocate-121d17f7), and **Product Manager** (product-manager-a49e89fe) agree the 24h value ships without any revocation lever, idle timeout, or refresh mechanism, and that "per product request" does not stand in for a security owner accepting that trade.
+- **SRE** (sre-29cbf937), **Devil's Advocate** (devils-advocate-15a11a23), and **Security Reviewer** (security-reviewer-b04fec6b) agree the sessions Map is bounded only by process restart and all ask for a periodic sweeper or TTL-aware store.
+- **Product Manager** (product-manager-e50c5782), **SRE** (sre-cd9acf44), **Security Reviewer** (security-reviewer-035b4a80), and **Devil's Advocate** (devils-advocate-121d17f7) agree the comment must be replaced with a named ticket and requester.
+- **Staff Engineer** (staff-engineer-dd1fb132) and **Product Manager** (product-manager-22c3b1e8) agree the diff should be split into the enforcement change and the lifetime change, each with its own owner.
+- **SRE** (sre-ff2fbb68) is alone in naming that the in-process store caps real lifetime at min(24h, time-to-next-deploy); no other persona disputes it.
+
+## Raw Scorecards
+
+- [staff-engineer.md](./staff-engineer.md)
+- [sre.md](./sre.md)
+- [product-manager.md](./product-manager.md)
+- [devils-advocate.md](./devils-advocate.md)
+- [security-reviewer.md](./security-reviewer.md)

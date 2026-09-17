@@ -1,0 +1,299 @@
+{
+  "artifact_path": "benchmarks/corpus/03-security-diff.patch",
+  "detected_type": "code-diff",
+  "run_dir": ".council/20260916T180442Z-03-security-diff",
+  "started_at": "2026-09-16T18:04:42Z",
+  "sha256": "113b6facef0f20bc77c25634a03a37aa01d41fa935f32d00c92d19089598a2ae",
+  "nonce": "e6c2d03e",
+  "bytes": 680,
+  "personas_run": [
+    {
+      "name": "staff-engineer",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "staff-engineer-7c3623d7",
+          "target": "src/auth/session.ts:11",
+          "claim": "The comment misstates the before-state: the old validateSession never read expiresAt, so the effective lifetime was unbounded, not 1h, and a product request for '24h' filed against a system that never logged anyone out is a request to shorten sessions, not lengthen them.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-dd1fb132",
+          "target": "src/auth/session.ts:16-19",
+          "claim": "One diff carries two unrelated changes: a security fix (expiry was never enforced) and a policy change (24x lifetime); the fix is load-bearing and the bump hides behind it, so a reviewer who approves the fix approves the policy by accident.",
+          "severity": "major",
+          "category": "scope"
+        },
+        {
+          "id": "staff-engineer-37fe05d8",
+          "target": "src/auth/session.ts:11",
+          "claim": "The session lifetime is an inline arithmetic expression inside a return statement, with a code comment as its only record of policy; the next request edits a literal in createSession instead of one named value.",
+          "severity": "nit",
+          "category": "complexity"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "sre",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "sre-29cbf937",
+          "target": "src/auth/session.ts:validateSession",
+          "claim": "Expiry is enforced only on the read path, so a session that is created and never validated again is never deleted; with the lifetime now 24h the map holds every abandoned login until the process restarts, and the OOM is the wake-up call, not an alert.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-ff2fbb68",
+          "target": "src/auth/session.ts:createSession",
+          "claim": "The product was promised 24h sessions but the store is an in-process Map, so the real session lifetime is min(24h, time-to-next-deploy); every deploy and every crash logs out 100% of users and the customer files the 'I keep getting logged out' ticket before any of our signals fire.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-fd2467e9",
+          "target": "src/auth/session.ts:validateSession",
+          "claim": "Extending the token lifetime 24x adds no out-of-band revocation lever; when security says 'kill user X's sessions now' at 3am the only tool is a process restart, which is a 100%-of-users blast radius to revoke one account.",
+          "severity": "major",
+          "category": "incident-response"
+        },
+        {
+          "id": "sre-cd019bfc",
+          "target": "src/auth/session.ts:validateSession",
+          "claim": "The new expired-token branch returns the same null as an unknown token, so a post-deploy 401 spike cannot be split into 'expired', 'never existed', or 'map wiped by restart' from any dashboard; the on-call is left diffing timestamps by hand.",
+          "severity": "minor",
+          "category": "observability"
+        },
+        {
+          "id": "sre-cd9acf44",
+          "target": "src/auth/session.ts:createSession",
+          "claim": "The TTL is a hard-coded literal justified by a comment, so undoing the product decision is a code change plus a redeploy, and that redeploy itself wipes every live session; there is no rollback path that does not cost 100% of logged-in users.",
+          "severity": "minor",
+          "category": "rollback"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "product-manager",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "product-manager-e50c5782",
+          "target": "src/auth/session.ts:11",
+          "claim": "A 24x session-lifetime change is a product decision and the only stakeholder anchor in the diff is a code comment with no ticket, no requester, and no user segment; 'per product request' is an engineering guess wearing a PM label until it names who asked.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-22c3b1e8",
+          "target": "src/auth/session.ts:17-19",
+          "claim": "This diff bundles a second, unrequested product change: before it, validateSession never checked expiresAt, so every existing session lived forever; after it, sessions expire and are deleted, which means the existing-workflow population gets logged out for the first time and nobody in the artifact asked for that.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-a49e89fe",
+          "target": "src/auth/session.ts:11",
+          "claim": "The 1h to 24h bump widens the stolen-token exposure window 24x, and the artifact records a product requester but no security or risk owner who accepted that trade; a product request alone does not close a posture change in an auth module.",
+          "severity": "minor",
+          "category": "business-alignment"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "devils-advocate",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "devils-advocate-29d3c9f4",
+          "target": "src/auth/session.ts:11",
+          "claim": "The comment frames this change as a relaxation from 1h to 24h, but the removed validateSession never read expiresAt, so the prior effective lifetime was unbounded; the diff assumes the product request was made against a 1h reality that did not exist, and every downstream reading of this as 'we loosened by 24x' inherits that false baseline.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-121d17f7",
+          "target": "src/auth/session.ts:11",
+          "claim": "The line treats 'per product request' as a complete justification for a 24x longer bearer-token window, and nothing in the diff defends the assumption that the request was weighed against the exposure it buys: a leaked token is now valid for a day, and there is no revocation path, no idle timeout, and no refresh mechanism anywhere in the change.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-15a11a23",
+          "target": "src/auth/session.ts:19",
+          "claim": "Deleting an expired entry only when it is next presented assumes every session will be validated again after it expires; sessions that are abandoned (user closes the tab, token is never sent again) are never deleted, and the same diff just multiplied the window in which they accumulate by 24.",
+          "severity": "minor",
+          "category": "unexamined-framing"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "security-reviewer",
+      "trigger_reason": "signal:auth_code_change",
+      "findings": [
+        {
+          "id": "security-reviewer-035b4a80",
+          "target": "src/auth/session.ts:11",
+          "claim": "A stolen session token is now usable for 24 hours instead of 1, and nothing in this module shortens that window — expiry is absolute from `createdAt`, there is no idle timeout, and no revocation path touches `sessions`, so an attacker who lifts the token from a log line, a Referer header, or an XSS payload holds the account until the clock runs out.",
+          "severity": "major",
+          "category": "session-lifetime"
+        },
+        {
+          "id": "security-reviewer-b04fec6b",
+          "target": "src/auth/session.ts:19",
+          "claim": "Eviction only fires when the expired token is presented again; a session the attacker (or anyone) never re-presents sits in `sessions` forever, and the 24h ceiling on line 11 means every login now pins memory 24x longer — one valid account looping the login endpoint fills the Map with 32-byte tokens plus Session objects with no per-user cap and no sweeper.",
+          "severity": "minor",
+          "category": "unbounded-growth"
+        },
+        {
+          "id": "security-reviewer-b4b60d4f",
+          "target": "src/auth/session.ts:16",
+          "claim": "The removed line shows sessions never expired before this diff — the old `expiresAt` was written and never read — so the comment on line 11 misstates the actual change: this goes from infinite lifetime to 24h, not from 1h to 24h, and any incident timeline or audit note built on the comment will be wrong.",
+          "severity": "nit",
+          "category": "misleading-comment"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    }
+  ],
+  "findings_kept": 17,
+  "findings_dropped": 0,
+  "budget_usage": null,
+  "classification_warning": null,
+  "plugin_version": "1.9.0",
+  "classifier": {
+    "version": 1,
+    "deterministic_match_count": 1,
+    "needs_haiku": false,
+    "triggered_personas": [
+      "security-reviewer"
+    ],
+    "trigger_reasons": {
+      "security-reviewer": [
+        "auth_code_change"
+      ]
+    }
+  },
+  "triggered_personas": [
+    "security-reviewer"
+  ],
+  "trigger_reasons": {
+    "security-reviewer": [
+      "auth_code_change"
+    ]
+  },
+  "budget": {
+    "cap_usd": 0.5,
+    "per_persona_estimate_usd": 0.08,
+    "max_spawnable_bench": 6,
+    "spawned_bench_count": 1,
+    "skipped_personas": [],
+    "actual_cost_usd": null,
+    "over_budget": false,
+    "errors": [],
+    "always_invoked": []
+  },
+  "personas_skipped": [],
+  "validation": [
+    {
+      "persona": "staff-engineer",
+      "findings_kept": 3,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "sre",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "product-manager",
+      "findings_kept": 3,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "devils-advocate",
+      "findings_kept": 3,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "security-reviewer",
+      "findings_kept": 3,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    }
+  ],
+  "cache_summary": {
+    "total_input_tokens": 0,
+    "total_cache_creation_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "overall_hit_ratio": 0,
+    "personas_count": 5,
+    "observable_reduction_pct": 0,
+    "measurement_available": false,
+    "note": "Agent() response usage metadata not surfaced by Claude Code harness in this environment; cache_stats populated with nulls. See 06-CACHE-SPIKE-MEMO.md."
+  },
+  "suppressed_findings": [],
+  "synthesis": {
+    "ran": false,
+    "chair_persona": "council-chair",
+    "duration_ms": null,
+    "contradiction_count": 4,
+    "blocker_candidate_count": 2,
+    "top3_count": 1,
+    "also_raised_count": 0,
+    "missing_personas": [],
+    "validation": {
+      "passed": false,
+      "errors": [
+        {
+          "check": "banned_token",
+          "detail": "APPROVE"
+        },
+        {
+          "check": "top3_off_candidate_set",
+          "detail": "staff-engineer-dd1fb132->src/auth/session.ts:16-19,product-manager-22c3b1e8->src/auth/session.ts:17-19,security-reviewer-b4b60d4f->src/auth/session.ts:16,sre-29cbf937->src/auth/session.ts:validateSession"
+        }
+      ]
+    }
+  }
+}

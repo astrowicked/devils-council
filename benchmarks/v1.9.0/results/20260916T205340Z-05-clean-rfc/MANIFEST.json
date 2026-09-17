@@ -1,0 +1,557 @@
+{
+  "artifact_path": "benchmarks/corpus/05-clean-rfc.md",
+  "detected_type": "rfc",
+  "run_dir": ".council/20260916T205340Z-05-clean-rfc",
+  "started_at": "2026-09-16T20:53:40Z",
+  "sha256": "a04ccbc9d48104540af51632083951f17719b8cc8bddb2eea1ce4f08e1e7566e",
+  "nonce": "9fc3a301",
+  "bytes": 715,
+  "personas_run": [
+    {
+      "name": "staff-engineer",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "staff-engineer-f4df3a4e",
+          "target": "## Options considered",
+          "claim": "The proposal's only stated merit is reuse of a Redis cluster the RFC never characterizes. A cluster provisioned as a cache (LRU eviction, no AOF) will evict or drop queued jobs under memory pressure, and the first open question already concedes BullMQ cannot survive a Redis loss. If the existing cluster is a cache, 'reuses existing infra' is false: you need a second, persistence-configured Redis, and the one advantage over SQS disappears.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-309c137d",
+          "target": "## Open questions",
+          "claim": "Storing rendered email bodies in the queue is the design choice that creates the PII question, the Redis memory footprint, and most of the durability blast radius. Queue a reference (recipient id, template id, render params) and render at send time; the body never touches Redis and this open question is deleted rather than answered.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-4334d66e",
+          "target": "## Open questions",
+          "claim": "50k jobs/day is ~1.5M messages/month, which is under a dollar on SQS's published per-request pricing and zero incremental spend on Redis you already run. Cost does not discriminate between any of the three options at this volume, so leaving it open pretends a decision axis exists where none does.",
+          "severity": "minor",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-dfd8fdbc",
+          "target": "## Options considered",
+          "claim": "Option 2 is 'build our own queue on Postgres' and the RFC lists it without rejecting it. LISTEN/NOTIFY drops notifications when no listener is connected and gives you no retry, no dead-letter, and no visibility timeout for free; every one of those is code you would write and own. It should be struck with a reason, not left standing as a considered alternative.",
+          "severity": "minor",
+          "category": "complexity"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "sre",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "sre-3c0a892b",
+          "target": "## Options considered",
+          "claim": "Putting a durable job queue into a Redis cluster that already exists as a cache is the 3am scenario, not a convenience. If that cluster runs any `maxmemory-policy` other than `noeviction`, the nightly enqueue pushes memory past the limit and Redis silently evicts queued jobs; queue depth drops, nothing pages, and the customer is the one who notices the missing email. BullMQ's own requirement is `noeviction` plus persistence, and the RFC does not say what the existing cluster runs.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-cfd61c07",
+          "target": "## Open questions",
+          "claim": "The 'What happens if Redis fails?' line is the whole reliability story and it is parked as a question after the decision was made. Concretely: a Redis restart without AOF loses every waiting and active job; a Redis outage makes every user action that enqueues an email either fail the request or drop the email, with no fallback path named. There is no failover topology, no runbook, and no rotation named for 'queue is down'.",
+          "severity": "major",
+          "category": "observability"
+        },
+        {
+          "id": "sre-958ffdda",
+          "target": "## Context",
+          "claim": "One 50k/day number hides two workloads with opposite shapes. The nightly batch lands as a spike; user-triggered sends (password reset, invite) need the 2m p99. With a single queue, every user email enqueued during the batch drain waits behind the batch. Example: if 40k of the 50k are the batch and workers sustain 50 sends/s (typical ESP rate limit territory), the drain is ~13 minutes, and every user-triggered email in that window blows the 2m p99. That is a nightly, scheduled SLO breach.",
+          "severity": "major",
+          "category": "capacity"
+        },
+        {
+          "id": "sre-74fc7366",
+          "target": "## Open questions",
+          "claim": "Without a queue-age alert, the first signal that sends have stalled is a support ticket. Queue depth alone is the wrong metric: depth is legitimately high during the nightly batch, so a depth alarm either pages every night or gets tuned until it never fires. The metric that maps to the SLO is age of the oldest waiting job, and the RFC names neither a metric nor an owner.",
+          "severity": "major",
+          "category": "observability"
+        },
+        {
+          "id": "sre-103de250",
+          "target": "## Open questions",
+          "claim": "The PII line understates the retention problem. BullMQ's defaults keep completed and failed jobs in Redis indefinitely (`removeOnComplete` / `removeOnFail` default to keeping them). With email bodies in the payload, that is a memory leak on a timer: at 50k/day and ~20KB per job, roughly 1GB/day of completed-job payload accumulates until Redis hits `maxmemory`, and the failure mode is finding 1. This is the specific unbounded operation in this design.",
+          "severity": "major",
+          "category": "data-retention"
+        },
+        {
+          "id": "sre-228a7cd8",
+          "target": "## Proposal",
+          "claim": "There is no deployment or rollback story. The concrete 3am case: a worker deploy or crash mid-send leaves jobs in the active set; after BullMQ's stall timeout (default 30s lock) another worker picks them up and sends the same email again. Roll back the worker image and the same thing happens to every in-flight job. Nothing in the RFC says whether a send is idempotent at the provider, and the customer notices duplicates before we do.",
+          "severity": "major",
+          "category": "rollback"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "product-manager",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "product-manager-20b6b686",
+          "target": "## Context",
+          "claim": "The whole RFC rests on two numbers with no owner: 50k jobs/day and a 2m p99 that is 'acceptable' to nobody named. There is no ticket, no product owner for the email sends, and no statement of whether 50k is measured from a current sender or guessed for one that does not exist yet.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-38b659b9",
+          "target": "## Proposal",
+          "claim": "The only justification offered is team familiarity, which is an engineering-convenience argument wearing a decision's clothes; the stakeholder who notices this change without asking for it is whoever already runs workloads on 'our existing Redis cluster', and they are not consulted anywhere in the document.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-eabed2ba",
+          "target": "## Open questions",
+          "claim": "The PII question is phrased as 'acceptable?' with no addressee, yet the proposal section already commits to the option that creates the exposure; a privacy decision cannot be an open question owned by the engineer who wrote the RFC.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-6edd417f",
+          "target": "## Options considered",
+          "claim": "SQS is dismissed and BullMQ chosen without the cost estimate the RFC admits it never computed, so whoever owns the infrastructure budget has been decided for without being asked.",
+          "severity": "minor",
+          "category": "cost"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "devils-advocate",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "devils-advocate-3378d828",
+          "target": "## Proposal",
+          "claim": "The Proposal counts the existing Redis cluster as a pure benefit while the first Open question names that same cluster as the single point of failure; the artifact assumes a cache-tier Redis is fit for durable queue duty (persistence on, no eviction of job keys, capacity headroom) and never states any of those properties.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-c5027327",
+          "target": "## Context",
+          "claim": "The Context sizes the system on a daily average, but the same sentence says a nightly batch is one of the two triggers; a batch is a burst, and a 2m p99 against a burst is a peak-throughput requirement the daily figure hides, so every option is being compared on a number that does not describe the load.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-d5bf114b",
+          "target": "## Context",
+          "claim": "The only stated requirement, 2m p99, is met by all three options, so it eliminates nothing; the decision therefore rests entirely on the two undefended sentences in the Proposal, and the artifact never names the requirement that actually rules out PostgreSQL or SQS.",
+          "severity": "minor",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-7ba1fb3f",
+          "target": "## Proposal",
+          "claim": "Knowing Redis is not knowing BullMQ; the artifact's own second Open question asks how to see queue depth and dead-lettered jobs, which is the question a team that has operated BullMQ would already have answered, so the familiarity claim covers the storage layer and not the queue semantics (stalled-job detection, lock renewal, concurrency, retry backoff) that decide whether email sends duplicate or vanish.",
+          "severity": "minor",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-eff4e65b",
+          "target": "## Options considered",
+          "claim": "The one attribute recorded against SQS is its pricing model, while the Open questions admit the cost was never computed; the artifact assumes pay-per-message is a mark against SQS and reuse is free, and defends neither half of that assumption.",
+          "severity": "minor",
+          "category": "cost"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "security-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "security-reviewer-b910677b",
+          "target": "## Proposal",
+          "claim": "Putting the send queue in the shared Redis cluster gives every existing Redis client write access to the job stream: a co-tenant (or anyone holding the one shared Redis credential) can LPUSH/XADD a forged BullMQ job and the email worker will send attacker-chosen bodies to attacker-chosen recipients from our DKIM-signed domain.",
+          "severity": "major",
+          "category": "job-forgery"
+        },
+        {
+          "id": "security-reviewer-9a8fc039",
+          "target": "## Open questions",
+          "claim": "Email bodies queued in Redis are plaintext readable by any client with access to the shared cluster and are written to disk in RDB/AOF snapshots; the RFC already commits to Redis while leaving this as an open question, so the PII exposure decision is being made by default.",
+          "severity": "major",
+          "category": "pii-exposure"
+        },
+        {
+          "id": "security-reviewer-4505c195",
+          "target": "## Context",
+          "claim": "Jobs are enqueued from user actions, but nothing in the design names who may enqueue, how many per principal, or which recipients a user may target; an authenticated user driving the action in a loop turns the worker into a relay for spam or phishing under our sender domain.",
+          "severity": "major",
+          "category": "abuse-relay"
+        },
+        {
+          "id": "security-reviewer-cdb93d55",
+          "target": "## Open questions",
+          "claim": "BullMQ retains failed jobs by default (`removeOnFail` unset), so dead-lettered email bodies with PII persist in Redis indefinitely, outliving the 'until processed' window the RFC assumes.",
+          "severity": "minor",
+          "category": "retention"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "compliance-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "compliance-reviewer-84c97149",
+          "target": "INPUT.md:19",
+          "claim": "Email bodies and recipient addresses are personal data, and the RFC leaves their time in Redis as an open question rather than a design decision. GDPR Art. 5(1)(e) requires a stated storage limit; this proposal ships with none. Worse, 'until processed' understates the real dwell time: BullMQ keeps completed and failed jobs in Redis indefinitely unless removeOnComplete and removeOnFail are set, so a dead-lettered job holds its full payload forever.",
+          "severity": "blocker",
+          "category": "data-retention"
+        },
+        {
+          "id": "compliance-reviewer-b475f817",
+          "target": "INPUT.md:13",
+          "claim": "The queue is selected and the proposal written before anyone decided what the job payload contains. GDPR Art. 25 (privacy by design and by default) requires the minimisation choice, body-in-job versus reference-in-job, to be made at design time; here it is deferred to a question asked after the decision. The Proposal section names infra reuse and team familiarity as the reasons and says nothing about the data.",
+          "severity": "major",
+          "category": "privacy-by-design"
+        },
+        {
+          "id": "compliance-reviewer-c72860fc",
+          "target": "INPUT.md:8",
+          "claim": "Running the queue in the existing shared Redis cluster puts personal data in a datastore whose other tenants and credential holders are not named. GDPR Art. 5(1)(f) and SOC2 CC6.1 require access restricted to authorised principals; Redis ACLs, keyspace isolation, TLS in transit, and encryption at rest on the cluster are all unaddressed, and 'simple' is doing the work a control statement should do.",
+          "severity": "major",
+          "category": "access-control"
+        },
+        {
+          "id": "compliance-reviewer-099fb6a2",
+          "target": "INPUT.md:17",
+          "claim": "Monitoring of queue depth and dead-lettered jobs is listed as an open question rather than specified. SOC2 CC7.2 requires monitoring that detects anomalous conditions, and here a growing failed-job set is both an operational anomaly and an unbounded pile of unpurged personal data, so this gap compounds the Art. 5(1)(e) finding.",
+          "severity": "minor",
+          "category": "monitoring"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "dual-deploy-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "dual-deploy-reviewer-a26d6efd",
+          "target": "INPUT.md:8",
+          "claim": "The winning option is justified by a Redis cluster that exists only in the SaaS control plane. A KOTS single-tenant install has no pre-existing Redis; the RFC names neither a bundled Redis StatefulSet (`redis.enabled: true` default for self-hosted) nor a KOTS config field for an external endpoint (`redis.external.url`). As written the worker has nowhere to connect on a self-hosted install and the only failure signal is a connect-refused loop at pod start.",
+          "severity": "blocker",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-7fd6673c",
+          "target": "INPUT.md:13",
+          "claim": "`Reuses existing infra` is the deciding argument and it is only true for one of the two deployment targets. In the customer's KOTS cluster there is no existing infra to reuse; the self-hosted cost of this decision is a new stateful component the customer must back up, size, and upgrade. That cost is zero in the RFC because the RFC was written from the SaaS seat.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-71302daf",
+          "target": "INPUT.md:7-10",
+          "claim": "The option list has no deployment-mode column. Option 3 cannot run in an air-gapped self-hosted install at all, and option 2 is the only one that runs on infra every KOTS install already ships (the application Postgres). The RFC rejected the single option with a guaranteed single-tenant fallback without recording that property as a criterion.",
+          "severity": "major",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-9bf4caea",
+          "target": "INPUT.md:16",
+          "claim": "This open question has two different answers and the RFC asks it once. In SaaS, Redis failure means a managed cluster failover. In self-hosted, a bundled single-replica Redis without `appendonly yes` loses every queued email on a pod restart, and a KOTS upgrade restarts pods. No persistence setting, PVC, or replica count is named for the self-hosted Redis.",
+          "severity": "major",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-164d3352",
+          "target": "INPUT.md:19",
+          "claim": "In SaaS the `existing Redis cluster` is one keyspace shared by every tenant, so email bodies for all customers sit in the same Redis with only a BullMQ queue name between them. The RFC names no per-tenant queue prefix, no per-tenant Redis logical DB, and no key ACL. In self-hosted this question is moot because the customer owns the Redis; the exposure is SaaS-only and the RFC does not say which mode it is asking about.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-ef394446",
+          "target": "INPUT.md:17",
+          "claim": "Queue-depth and dead-letter monitoring lands on the SaaS Prometheus for free; the KOTS install has only what the chart ships. No BullMQ exporter, ServiceMonitor, or KOTS support-bundle collector is named, so a self-hosted customer whose emails stop sending has no metric to look at and support has nothing to ask them to attach.",
+          "severity": "minor",
+          "category": "dual-deploy"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "finops-auditor",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "finops-auditor-a787bc51",
+          "target": "## Open questions (INPUT.md:18)",
+          "claim": "The Proposal picks Redis on a cost argument ('reuses existing infra') while line 18 admits the number was never run; at 50k jobs/day the dismissed SQS option is roughly $1.40/month — 1.5M jobs x 3 requests (send, receive, delete) = 4.5M requests, first 1M free, remaining 3.5M at $0.40 per million — and even at the 256KB payload ceiling billed in 64KB chunks it stays under $6/month.",
+          "severity": "major",
+          "category": "cost"
+        },
+        {
+          "id": "finops-auditor-0fa1e8d8",
+          "target": "## Open questions (INPUT.md:19)",
+          "claim": "'Until processed' is not how BullMQ behaves — completed and failed jobs stay in Redis indefinitely unless removeOnComplete/removeOnFail are set, so with email bodies in the job payload the queue is a write-only log: at 20KB per body, 50k/day is ~1GB/day before hash and index overhead, which fills a 13 GiB cache.r7g.large in under two weeks and forces a node-size step of roughly $160/month per node at on-demand list price (doubled with a replica).",
+          "severity": "major",
+          "category": "unbounded-growth"
+        },
+        {
+          "id": "finops-auditor-f8779fa7",
+          "target": "## Open questions (INPUT.md:16)",
+          "claim": "The only real answer to 'what happens if Redis fails' is a Multi-AZ replica, which is a second node billed at the same hourly rate as the primary — that doubles the cluster's line item and is the actual cost of choosing BullMQ, yet the RFC books it as $0 under 'reuses existing infra'.",
+          "severity": "minor",
+          "category": "cost"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "air-gap-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "air-gap-reviewer-7306511e",
+          "target": "## Context",
+          "claim": "Every one of the 50k daily jobs terminates in an outbound mail call, and the RFC never names the mail endpoint; if the worker is written against SES (`email.<region>.amazonaws.com`) or a SaaS provider API, a self-hosted customer whose egress firewall permits only an internal SMTP relay will dead-letter the entire day's batch on the first run.",
+          "severity": "major",
+          "category": "egress"
+        },
+        {
+          "id": "air-gap-reviewer-11c2bd53",
+          "target": "## Proposal",
+          "claim": "There is no existing Redis cluster in a single-tenant self-hosted install; the proposal's cost argument is SaaS-only, and the moment this ships to a customer the chart has to carry a Redis image whose registry, tag, and digest the RFC does not name, which means an unmirrored `docker.io/library/redis` pull that fails behind the customer's egress deny.",
+          "severity": "major",
+          "category": "air-gap"
+        },
+        {
+          "id": "air-gap-reviewer-b463d561",
+          "target": "## Options considered",
+          "claim": "SQS only exists at `sqs.<region>.amazonaws.com`; it is disqualified outright for any customer cluster with no route to AWS, yet the RFC rejects it on cost and familiarity alone, so the next engineer who reopens this RFC when Redis durability bites will re-pick SQS with no record that it strands the self-hosted install.",
+          "severity": "minor",
+          "category": "cloud-managed-service"
+        },
+        {
+          "id": "air-gap-reviewer-a9511435",
+          "target": "## Open questions",
+          "claim": "The retention question is sharper on a customer's box than on ours: email bodies parked in a Redis the customer operates means their PII sits in a datastore we ship, on their disk, with an RDB/AOF persistence default the RFC has not chosen, and their compliance team, not ours, has to answer for it.",
+          "severity": "minor",
+          "category": "data-residency"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    }
+  ],
+  "findings_kept": 40,
+  "findings_dropped": 0,
+  "budget_usage": null,
+  "classification_warning": null,
+  "plugin_version": "1.9.0",
+  "classifier": {
+    "version": 1,
+    "deterministic_match_count": 0,
+    "needs_haiku": true,
+    "triggered_personas": [],
+    "trigger_reasons": {},
+    "haiku_result": {
+      "artifact_type": "rfc",
+      "suggested_personas": [
+        "air-gap-reviewer",
+        "compliance-reviewer",
+        "dual-deploy-reviewer",
+        "finops-auditor",
+        "security-reviewer"
+      ],
+      "reasoning": "air-gap: SQS option needs external connectivity; compliance: PII email bodies in Redis, no TTL/encryption; dual-deploy: assumes existing Redis cluster; finops: cost not computed; security: email bodies in Redis, no encryption/retention"
+    }
+  },
+  "triggered_personas": [
+    "air-gap-reviewer",
+    "compliance-reviewer",
+    "dual-deploy-reviewer",
+    "finops-auditor",
+    "security-reviewer"
+  ],
+  "trigger_reasons": {
+    "air-gap-reviewer": [
+      "haiku_fallback"
+    ],
+    "compliance-reviewer": [
+      "haiku_fallback"
+    ],
+    "dual-deploy-reviewer": [
+      "haiku_fallback"
+    ],
+    "finops-auditor": [
+      "haiku_fallback"
+    ],
+    "security-reviewer": [
+      "haiku_fallback"
+    ]
+  },
+  "budget": {
+    "cap_usd": 0.5,
+    "per_persona_estimate_usd": 0.08,
+    "max_spawnable_bench": 6,
+    "spawned_bench_count": 5,
+    "skipped_personas": [],
+    "actual_cost_usd": null,
+    "over_budget": false,
+    "errors": [],
+    "always_invoked": []
+  },
+  "personas_skipped": [],
+  "validation": [
+    {
+      "persona": "staff-engineer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "sre",
+      "findings_kept": 6,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "product-manager",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "devils-advocate",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "security-reviewer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "compliance-reviewer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "dual-deploy-reviewer",
+      "findings_kept": 6,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "finops-auditor",
+      "findings_kept": 3,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "air-gap-reviewer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    }
+  ],
+  "cache_summary": {
+    "total_input_tokens": 0,
+    "total_cache_creation_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "overall_hit_ratio": 0,
+    "personas_count": 9,
+    "observable_reduction_pct": 0,
+    "measurement_available": false,
+    "note": "Agent() response usage metadata not surfaced by Claude Code harness in this environment; cache_stats populated with nulls. See 06-CACHE-SPIKE-MEMO.md."
+  },
+  "suppressed_findings": [],
+  "synthesis": {
+    "ran": false,
+    "chair_persona": "council-chair",
+    "duration_ms": null,
+    "contradiction_count": 5,
+    "blocker_candidate_count": 8,
+    "top3_count": 1,
+    "also_raised_count": 35,
+    "missing_personas": [],
+    "validation": {
+      "passed": false,
+      "errors": [
+        {
+          "check": "banned_token",
+          "detail": "REJECT"
+        },
+        {
+          "check": "top3_off_candidate_set",
+          "detail": "finops-auditor-0fa1e8d8->## Open questions (INPUT.md:19),finops-auditor-f8779fa7->## Open questions (INPUT.md:16)"
+        }
+      ]
+    }
+  }
+}
