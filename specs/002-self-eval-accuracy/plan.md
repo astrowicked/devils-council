@@ -2,137 +2,132 @@
 
 **Feature:** 002-self-eval-accuracy
 **Milestone:** v1.10
-**Spec:** `./spec.md` (rev 3)
+**Spec:** `./spec.md` (rev 4)
 **Constitution:** `.specify/memory/constitution.md`
 **Baseline:** `benchmarks/v1.9.0/` + `benchmarks/v1.9.0/BASELINE-NOTES.md`
-**Council review:** `./SYNTHESIS.md` (rev 2 reviewed 2026-09-17; Top-3 + agreements addressed below, each change cites its finding id)
+**Council reviews:** `./SYNTHESIS.md` (rev 2, 2026-09-17) and `./SYNTHESIS-rev3.md` (rev 3, 2026-09-17). Every change below cites the finding id that caused it.
 
 ## Technical context
 
 The scorer is one file, `bin/dc-self-eval.py` (~340 lines, PyYAML only). It loads `benchmarks/MANIFEST.json`, finds the newest `.council/<ts>-<slug>/` run per corpus item by matching `artifact_path`, flattens every `*.md` scorecard's `findings[]` (tagging each with `_persona`), and runs `match_finding()` per golden rule. Output is a text report and an exit code.
 
-Everything this plan touches is deterministic Python over files already on disk. The 187 findings in `benchmarks/v1.9.0/results/` are the fixture for every scorer change. **No phase in this plan spawns the council except Phase 5**, and Phase 5 is gated.
+Everything this plan touches is deterministic Python over files already on disk. The 187 findings in `benchmarks/v1.9.0/results/` are the fixture for every scorer change. **No phase in this plan spawns the council except Phase 4**, and Phase 4 is gated.
 
-What exists and is kept:
+What exists and is kept: `load_scorecards()` (already `sorted()`), `check_not_expected()` (extended), `SEVERITY_ORDER`, `pin_baseline()` (source dir and filter fixed), the run-dir matcher.
 
-- `load_scorecards()` — frontmatter parse, skips `INPUT.md`/`SYNTHESIS.md`/`MANIFEST*`. Already `sorted()`; `.txt` sidecars are ignored.
-- `check_not_expected()` — the scoped false-positive mechanism. Extended, not replaced.
-- `SEVERITY_ORDER` and the severity-floor comparison — kept, but its miss path now produces `SEVERITY_MISS`.
-- `pin_baseline()` — shape kept; source dir and filter fixed.
-- The run-dir matcher (`item["file"].replace("corpus/","") in artifact or f'-{item["id"]}-' in run.name`) — kept.
+What exists and is replaced: `match_finding()` → `finding_matches()` + `match_findings_one_to_one()` over sorted inputs; `print_results()` → the new outcome set `MATCH`, `SEVERITY_MISS`, `MISS` (+ near-miss lines), `PRECISION VIOLATION`, `SEVERITY VIOLATION`, `SEVERITY SHIFT` (non-gating), `unscored`.
 
-What exists and is replaced:
-
-- `match_finding()` (first-match-wins, `claim`+`target` only, exact substring) → `finding_matches()` + `match_findings_one_to_one()` from the patch, extended with normalisation, `match_fields`, `persona_any`, a severity-aware return, and **deterministic input ordering** (sre-1c6db6d5's sibling finding, test-lead order-dependence).
-- `print_results()` — rewritten around the new outcome set: `MATCH`, `SEVERITY_MISS`, `MISS` (with near-miss lines), `PRECISION VIOLATION`, `SEVERITY VIOLATION`, `SEVERITY SHIFT` (non-gating, new), `unscored`.
-
-Adjacent files:
-
-- `benchmarks/expected/*.yml` — schema gains `flaw_id`, `severity_source`, `match_fields`, `persona_any`, `provenance.persona_any_evidence`; `not_expected[]` gains `if_severity_at_least`, `if_persona: any`.
-- `benchmarks/MANIFEST.json` — gains `schema_version: 2` and `corpus_version` (the sorted corpus item-id list), replacing the single `version` string for comparability purposes (Top-3 #1).
-- `.opencode/commands/self-eval.md` — the model for the new `commands/self-eval.md`.
-- `tests/test_self_eval.py` (from the patch) — adapted; `tests/fixtures/self-eval-replay/`, `tests/fixtures/self-eval-pin/`, `tests/fixtures/self-eval-synthetic/` new.
-- `scripts/test-self-eval.sh` — new, follows `scripts/test-*.sh` conventions **except it has no graceful-skip** (Top-3 #2); step added to `.github/workflows/ci.yml`.
-- `agents/test-lead.md` — `tools:` gains `Write`. `scripts/validate-personas.sh` gains a **structural** check (test-lead-detector-matched-prose).
+**Before `match_finding()` is deleted**, its per-rule outcomes over the v1.9.0 pin with the unmigrated YAML are committed as `tests/fixtures/self-eval-replay/expected-v1/old-scorer-outcomes.json` (test-lead rev 3: documented-not-asserted). Pass (a) below diffs against that file.
 
 ## Design decisions
 
-1. **The v1.9.0 pin is the test fixture; the council is never re-run to validate the scorer.** 187 findings with verbatim evidence, on disk, immutable. Every FR in the spec is checked by re-scoring them.
+1. **The v1.9.0 pin is the test fixture; the council is never re-run to validate the scorer.**
 
-2. **Normalisation stops at case, hyphen/underscore, and whitespace.** No stemming, no synonym table, no fuzzy score. Of the 12 matcher-artifact misses, normalisation alone fixes `auto-scaling`/`autoscaling`; the rest are rule edits. A stemmer would match `restart`/`restarting`/`restarted` against unrelated claims with no way to see why. Predictable beats clever; the near-miss diagnosis (FR-05) exists so the rule author can see what to widen.
+2. **Normalisation stops at case, hyphen/underscore, and whitespace.** No stemming, no synonym table. Predictable beats clever; near-miss diagnosis (FR-05) shows the rule author what to widen.
 
-3. **`match_fields` may reach `ask` but never `evidence`.** *(Changed in rev 3 — staff-engineer + devils-advocate agreement.)* `evidence` is by contract a verbatim quote of the artifact, so a golden keyword landing there proves the persona quoted the flawed paragraph, not that it identified the flaw. Of the five field-scope misses in the baseline, `kill switch` and `contradict` also appear in `ask` and are recoverable; `restart` and `rollout` appear in `evidence` only and **stay as MISS** unless the rule author widens vocabulary with a cited claim. SC-1 is re-stated accordingly (spec rev 3).
+3. **`match_fields` may reach `ask` but never `evidence`, and there is one rule for what a MISS becomes.** *(Rev 3 + rev 4: devils-advocate rev 3 "opposite policies".)* `evidence` is a verbatim quote of the artifact; a keyword there proves citation, not detection. The single policy: **a MISS becomes a golden-rule edit only when the persona's `claim` or `ask` contains a concept-equivalent phrase the rule author can quote; a keyword that appears only in `evidence` is a persona miss and stays MISS.** Under that rule `kill switch` and `contradict` are rule edits (`ask`), `restart` and `rollout` are persona misses. The Risks table below states this once.
 
-4. **`SEVERITY_MISS` is a third outcome, not a flavour of MISS.** Item 03's only miss was a 24h token lifetime rated `major` where the golden set says `blocker`. Separate totals, separate verdict weight.
+4. **`SEVERITY_MISS` is a third outcome, not a flavour of MISS.**
 
-5. **`severity_source` decides whether a severity disagreement can BLOCK.** Every existing golden severity was recorded from a past run; those are `observed`. Only a severity the fixture author planted is `seeded`. D-1: seeded blocker under-called → BLOCK; observed → WARN. The field is required (staff-engineer-c95ed14f asked for optional-with-default; rejected because D-1 needs the author to have made the choice explicitly, and a default would let `seeded` rows appear by omission). The synthetic fixture pair in Phase 2 gives the BLOCK path a distinguishing row **this milestone**, not in gated Phase 5 (test-lead-559a7ab1).
+5. **`severity_source` is required and `observed` needs provenance.** *(Rev 4: devils-advocate rev 3 "blanket observed".)* `seeded` = the fixture author planted the severity. `observed` = a named past run produced it, and the rule carries `provenance.observed_in: <pin>/<finding-id>`. The migration verifies each existing severity against `benchmarks/v1.5.2/results/`: if that pin has a finding at that severity for that rule, `observed` with the id; if not, the author decides `seeded` (and D-1 applies) or corrects the severity. `DC-03-01`'s `blocker` is checked this way, not assumed. D-1: seeded blocker under-called → BLOCK; observed → WARN. **The verdict's consumer** (product-manager rev 3): `scripts/test-self-eval.sh`'s exit code, which is a required CI step on this repo's PRs; `/devils-council:self-eval` prints the same verdict for a human. BLOCK fails the PR. **The rule author** is the repo owner; D-5 was decided by the repo owner on 2026-09-17.
 
-6. **Precision is `not_expected`, scoped, and nothing else.** The patch's global "unmatched = FP" scores the baseline at ~5% precision. `not_expected` fired exactly right on item 05 and nowhere else. Unmatched findings are listed as `unscored`, never penalised.
+6. **Precision is `not_expected`, scoped, and nothing else.** Unmatched findings are `unscored`, never penalised.
 
-7. **Severity inflation on 01–04 gets a report line that moves, not a gate.** *(New in rev 3 — devils-advocate-6d1c6bbc.)* Decisions 5 and 6 leave only item 05's caps able to register bench over-calling. The scorer now emits a per-item `SEVERITY SHIFT` line: the blocker/major/minor/nit histogram of the current run against the same item in the compared pin, per persona-set intersection. Non-gating. It is the instrument the "fix the instrument, then tune" argument depends on; without it the claim in decision 11 was unsupported.
+7. **Severity inflation on 01–04 gets a report line that moves, not a gate.** `SEVERITY SHIFT`: per item, blocker/major/minor/nit histogram of the current run vs the same item in the compared pin, over the persona-set intersection. Non-gating. **Compared against `benchmarks/v1.5.2/results/`, which already exists**, so it is built and asserted in Phase 1 with a real non-zero case — item 05 core-four: 0/14/5/0 vs 0/0/5/0 (staff-engineer rev 3 "compared pin arrives in Phase 3"; test-lead rev 3 "untested instrument").
 
-8. **Strict persona by default; `persona_any` only with cited evidence.** D-3. Where the baseline shows a flaw caught by a non-locked persona, the migration widens that rule and records the finding ids.
+8. **Strict persona by default; `persona_any` only with cited evidence.**
 
-9. **Every widened rule reports its collateral matches.** *(New in rev 3 — devils-advocate-73cc1c27's sibling, test-lead-fit-to-data.)* Citing the finding a widening was written from proves only that it catches that finding. Phase 1 adds `--collateral`: for each rule carrying `persona_any`, widened `match_fields`, or added `must_claim_contains_any` terms, list every *other* finding in the pin it now matches. The migration commit includes that list. Separately, the migrated rules are run over the **v1.5.2 pin** — data they were not fit to — and any rule that newly matches there is listed. SC-1 is split so the scorer's contribution and the migration's contribution are asserted separately (spec rev 3).
+9. **Every widened rule reports its collateral matches** (`--collateral`), in the pin and over v1.5.2. **`--compare` scores both pins with the current rules** (devils-advocate rev 3); the fit-to-data caveat is exactly why the v1.5.2 collateral list exists.
 
-10. **The replay gate has an independent anchor and a negative test.** *(Changed in rev 3 — Top-3 #3.)* `expected-v1.9.0.json` is still generated from the scorer, but it is diffed against a **hand-written** `expected-v1.9.0.known.json` covering items 03 and 05 (the two with unambiguous ground truth in `BASELINE-NOTES.md`: `DC-03-01` is `SEVERITY_MISS`; item 05 has 2 precision violations, 2 blockers over cap 0, 26 majors over cap 1). The known file is never regenerated. The gate also carries its own negative test: a copy of the fixture with one `matched` flipped to `missed` must turn the gate red. Pairings (`flaw_id` → finding id) are recorded, not just counts, so a pairing swap is visible.
+10. **The replay gate has an independent anchor that covers every item, and its negative tests mutate the scorer.** *(Rev 4: sre rev 3 "03/05 only"; devils-advocate rev 3 "how did BASELINE-NOTES get its numbers"; test-lead rev 3 "mirror negative test".)* `expected-v1.9.0.known.json` is hand-written for **all five items** from the miss table in `BASELINE-NOTES.md`, whose provenance is a hand-read of each scorecard's `claim`/`ask`/`severity` fields against the golden keywords — no scorer involved; the method and the fields read are stated in the file's header. The negative tests are scorer mutations: (n1) `normalise()` stubbed to identity → gate must go red on `DC-01-03`; (n2) `match_fields` forced to `[claim, target]` → red on `kill switch` and `contradict`; (n3) `sorted()` removed from the matcher → red on the contested synthetic fixture (decision 12). The fixture-flip check is kept and labelled as a check of the diff step only.
 
-11. **The gate cannot skip.** *(Changed in rev 3 — Top-3 #2.)* `scripts/test-self-eval.sh` fails hard if `benchmarks/v1.9.0/results/` is absent, and asserts the scored item count equals `corpus_items` before diffing. The repo's graceful-skip convention is for tests whose subject may not exist yet; this gate's subject is committed.
+11. **The gate cannot skip, and its expected count is independent of the MANIFEST under test.** *(Rev 4: test-lead rev 3 "tautological guard"; sre rev 3 "corpus_items bumps 5→8".)* `scripts/test-self-eval.sh` fails hard if the pin is absent and asserts the scored item count equals a **literal `5`** written next to a comment naming the v1.9.0 pin. Phase 4 updates that literal deliberately when it adds a second pin. Nothing in the assertion reads `benchmarks/MANIFEST.json`.
 
-12. **One-to-one matching is order-independent by construction.** *(New in rev 3 — SRE + Test Lead agreement.)* Findings sorted by `(persona, file, index)`, rules by `flaw_id`, before assignment. A shuffle-invariance test asserts the same MATCH count and the same pairings under reversed input order. Without this, "green on ubuntu + macos" could be two different greens.
+12. **One-to-one matching is order-independent, and the test that proves it has a contest.** *(Rev 4: test-lead rev 3 "vacuous invariance".)* Findings sorted by `(persona, file, index)`, rules by `flaw_id`. The shuffle test runs on a synthetic fixture where F1 and F2 both satisfy rule A and only F2 satisfies rule B; correct pairing A→F1, B→F2; asserted under both input orders; the docstring names `delete sorted()` as the mutation that turns it red.
 
-13. **`--compare` refuses on corpus mismatch, not schema version.** *(Changed in rev 3 — Top-3 #1, four personas.)* Rev 2 had `--compare` refuse across MANIFEST major versions while Phase 3's deliverable was `--compare v1.5.2` after bumping to 2.0.0 — the refusal would have turned away the plan's only named comparison (product-manager-121467d6). Now: MANIFEST carries `schema_version` (governs how `expected/*.yml` is parsed) and `corpus_version` (the sorted item-id list). `--compare` reads each pin's own recorded `corpus_version` and refuses only when the item-id sets differ; it prints the roster delta first and recall over the intersection-satisfiable rule subset. v1.5.2 has the same five items as v1.9.0, so the comparison runs. The refusal path is tested with two synthetic pins whose corpus lists differ.
+13. **`--compare` never refuses on corpus; it compares the intersection and says so.** *(Rev 4: staff-engineer rev 3 + sre rev 3 — rev 3's corpus-mismatch refusal would have refused `--compare v1.9.0` from the Phase 4 fixtures pin, the same defect one phase later.)* Each pin records `corpus: {id: sha256}` — **derived at pin time from the run MANIFESTs' `artifact_path` + `sha256`**, never hand-maintained (staff-engineer rev 3 "hand-copies the item list"; devils-advocate rev 3 "id list, not a content digest"). `--compare` prints, first, the item-set delta (ids only in A, only in B, in both but with different sha) and the roster delta per shared item; then recall over shared items with identical sha, restricted to intersection-satisfiable rules; then each side's full recall, labelled. It refuses only when the shared set is empty. `schema_version` governs YAML parsing only and never blocks a comparison. `benchmarks/MANIFEST.json` keeps `version` (the plugin release string, already present) and gains `schema_version: 2`; `schema_changes` live in `benchmarks/EXPECTED-SCHEMA.md`, not in JSON.
 
-14. **06a and 06b, not one fixture.** D-2. 06a's no-op status is proven by an **executable check committed beside the patch** (apply to a scratch copy, assert byte-identical build output or AST-equal touched files), not a prose note (test-lead-unverified-fixture). If no such check can be written, the diff is not a clean fixture.
+14. **Legacy YAML is readable, by design.** *(Rev 4: staff-engineer rev 3 "one of those has to give".)* An `expected/*.yml` without `schema_version` (or with `schema_version: 1`) is read in **v1 mode**: strict `persona`, `match_fields: [claim, target]`, `severity_source` defaulted to `observed` with `provenance.observed_in: legacy`. This is what makes pass (a) possible and what makes "new scorer + old YAML" a defined state rather than a rollback hazard. A v2 file missing a required field fails with a named error carrying the `flaw_id`.
 
-15. **Fix the instrument, then tune — and admit both persona-availability defects.** D-4 + D-5. The product defects found in the baseline stay out of scope except the two that stop a persona from running at all: test-lead's missing Write tool and junior-engineer's `dc-budget-plan.sh:86` `.artifact_type`→`.detected_type` one-liner (product-manager scope finding; decided 2026-09-17). Persona-*behaviour* defects (severity inflation, target format, banned-token scan) stay out so the instrument is trusted before it is used to tune them.
+15. **Migration and scorer land in one phase; the two one-liners land alone first.** *(Rev 4: staff-engineer rev 3 + sre rev 3 rollback coupling.)* Phase 0 is only the two persona-availability fixes (test-lead `Write`, `dc-budget-plan.sh` field) plus their tests. Phase 1 lands the schema doc, the migrated YAML, and the scorer together, so "old scorer + v2 YAML" never exists on `main`. The revert set for Phase 1 is one commit range.
+
+16. **06a and 06b, not one fixture.** 06a's no-op status is proven by an executable check committed beside the patch.
+
+17. **Fix the instrument, then tune — and admit both persona-availability defects.** D-4 + D-5. The `dc-budget-plan.sh` fix adds one spawn to every code-diff review any user runs after v1.10 ships, outside the budget cap by design (junior-engineer's `always_invoke_on` bypasses the cap, D-06); the CHANGELOG entry says so (sre rev 3 "fleet delta"). The structural persona-validator rule changes the authoring contract for custom personas; `docs/AUTHORING.md` and the `create-persona` skill are updated in the same commit (product-manager rev 3).
+
+## Council rev 3 — how the four contradictions were resolved
+
+The rev 3 Chair surfaced four places where personas pulled in opposite directions. Each is decided here, not left as a tension.
+
+| Contradiction | Sides | Resolution |
+|---|---|---|
+| Pass (a): delete it and its v1 fixture (staff-engineer-3df0d851) vs keep it with a committed old-scorer baseline (test-lead-64614c83, devils-advocate-b6fd0a26) | parser path for one test vs. no machine-readable anchor | **Keep.** v1 read mode (decision 14) is not a test-only parser path; it is the defined behaviour for any legacy `expected/*.yml`, which also closes the rollback window. The frozen `old-scorer-outcomes.json` (FR-26) gives the test its anchor. |
+| `--compare`: refusal too strict (staff-engineer-9620c85b) vs too loose, ids aren't content (devils-advocate-39af3f78) | strict vs loose | **Both.** Decision 13 compares the intersection (never refuses on corpus growth) and keys identity on `{id: sha256}` (never compares different content under one id). Rules are the current set for both sides; the v1.5.2 collateral list is the check on fit-to-data inflation. |
+| `severity_shift()`: cut or move to Phase 3 (staff-engineer-d434428e) vs build a fixture to prove it (test-lead-6152d549) | no consumer this milestone vs untested instrument | **Build it, in Phase 1, against the pin that already exists.** v1.5.2 is on disk, so the compared-pin input is available in Phase 1 and item 05's core-four histogram (0/14/5/0 vs 0/0/5/0) is a known non-zero assertion. Its consumer is the deferred severity-inflation work in "Not in this feature"; the instrument has to exist before that work can be measured, which is the point of decision 17. |
+| BLOCK path: downgrade to a report line if nobody consumes it (product-manager-3bfde863) vs exercise it harder because DC-03-01 may be seeded (devils-advocate-64115d7e, test-lead-82f16d67) | decorative vs load-bearing | **Load-bearing, with a named consumer.** `scripts/test-self-eval.sh`'s exit code is a required CI step on this repo's PRs; BLOCK fails the PR (decision 5). DC-03-01's `blocker` is verified against v1.5.2 in migration (T020) rather than assumed `observed`; if it turns out `seeded`, D-1 applies and `known.json` records BLOCK for item 03. |
 
 ## Architecture / phases
 
-**Phase 0 — Schema and prerequisites** *(gates Phase 1)*
+**Phase 0 — Persona availability** *(standalone, ships first)*
 
-- `benchmarks/EXPECTED-SCHEMA.md` (new): v2 golden-rule fields; `match_fields` vocabulary is `[claim, target, ask]` — `evidence` is rejected by the schema (decision 3).
-- Migrate `benchmarks/expected/01..05-*.yml`: `flaw_id`, `severity_source: observed`, `persona_any` + evidence where the baseline justifies, `match_fields: [claim, target, ask]` only where the keyword landed in `ask`, vocabulary widenings with a quoted v1.9.0 claim each.
-- `benchmarks/MANIFEST.json`: `schema_version: 2`, `corpus_version: ["01","02","03","04","05"]`, `schema_changes[]`; the old `version` string kept for humans.
-- `bin/dc-budget-plan.sh:86`: read `.detected_type // .artifact_type`; unit test with a synthetic `detected_type: code-diff` MANIFEST asserts `junior-engineer` in `SPAWN_BENCH` (FR-24, D-5).
-- `agents/test-lead.md`: add `Write`. `scripts/validate-personas.sh`: **structural** rule — any `agents/*.md` whose `skills:` preload includes `scorecard-schema` must list `Write` in `tools:`. Negative fixture: `scorecard-schema` preloaded, no `Write`, and no "write your scorecard" phrase anywhere in the body.
-- Deliverable: schema doc, migrated YAML, green `validate-personas.sh` with the negative fixture red.
+- `bin/dc-budget-plan.sh:86`: `ARTIFACT_TYPE=$(jq -r '.detected_type // .artifact_type // ""' "$MANIFEST")`. Three-way test in `scripts/test-budget-cap.sh`: `detected_type: code-diff` → `junior-engineer` present; only `artifact_type: code-diff` → present; `detected_type: plan` → **absent** (test-lead rev 3 "missing negative case").
+- `agents/test-lead.md`: `Write` added. `scripts/validate-personas.sh`: structural rule (`skills:` includes `scorecard-schema` ⇒ `tools:` includes `Write`) with a negative fixture that contains no prose cue. `docs/AUTHORING.md` + `skills/create-persona/SKILL.md` updated.
+- `CHANGELOG.md`: names the fleet delta (one extra spawn per code-diff review, outside the cap).
+- Deliverable: green persona validator, green budget-cap tests, one small PR.
 
-**Phase 1 — Scorer core (TDD)** (FR-01..FR-10, FR-21)
+**Phase 1 — Schema, migration, and scorer core (TDD)** (FR-01..FR-10, FR-13, FR-21..FR-23)
 
-- Tests first (`tests/test_self_eval.py`): the patch's four adapted; one per FR; **plus** shuffle-invariance (decision 12), `--collateral` output (decision 9), `SEVERITY SHIFT` line (decision 7), and every absence assertion paired with a presence assertion (test-lead-absence-only: the `unscored` line and per-item MATCH count must appear).
-- Implement: `normalise()`, `finding_matches()` → `(text_match, severity_ok)`, `match_findings_one_to_one()` over sorted inputs, `diagnose_miss()`, `collateral_matches()`, `severity_shift()`, extended `check_not_expected()`, new `evaluate_corpus_item()` shape, rewritten `print_results()` and verdict, `--json`, `--collateral`.
-- Verify against the pin in **two passes** (decision 9): (a) new scorer over the **unmigrated** v1 YAML (kept under `tests/fixtures/self-eval-replay/expected-v1/`) — exactly `DC-01-03` (`auto-scaling`) flips to MATCH and `DC-03-01` becomes `SEVERITY_MISS`, nothing else moves; (b) new scorer over migrated v2 YAML — every rule the migration touched is MATCH or SEVERITY_MISS, and `restart`/`rollout` are reported MISS with near-miss lines naming `evidence`. Then migrated rules over the v1.5.2 pin; collateral list committed.
-- Deliverable: green unit tests; both passes recorded in `tests/fixtures/self-eval-replay/README.md`.
+- **First commit: freeze the old scorer's outcomes.** Run `match_finding()` over the v1.9.0 pin with the unmigrated YAML; commit `tests/fixtures/self-eval-replay/expected-v1/old-scorer-outcomes.json` and a copy of the v1 YAML under `expected-v1/`.
+- `benchmarks/EXPECTED-SCHEMA.md`: v2 fields, v1 read mode (decision 14), `schema_changes` section.
+- Migrate `benchmarks/expected/01..05-*.yml`: `schema_version: 2`, `flaw_id`, `severity_source` with `provenance.observed_in` verified against v1.5.2 (decision 5), `persona_any` + evidence where justified, `match_fields: [claim, target, ask]` only for `DC-02-03` and `DC-02-04`, vocabulary widenings with a quoted claim each.
+- `benchmarks/MANIFEST.json`: `schema_version: 2`.
+- Tests first, then implement: `normalise()`, `finding_matches()` → `(text_match, severity_ok)`, sorted one-to-one, `diagnose_miss()`, `collateral_matches()`, `severity_shift()` against v1.5.2, extended `check_not_expected()`, v1 read mode, verdict + exit code, `--json` (with `pairings[]`), `--collateral`.
+- **Pass (a) is a test**: new scorer over `expected-v1/` YAML diffed against `old-scorer-outcomes.json`; asserted delta is exactly `DC-01-03` → MATCH and `DC-03-01` → SEVERITY_MISS. Any other movement (including double-claim effects the old first-match-wins matcher may have hidden — devils-advocate rev 3) fails the test until it is explained and the expected delta updated in the same commit.
+- **Pass (b) is a test**: new scorer over migrated YAML diffed against a committed `expected-v2-outcomes.json`; `restart` and `rollout` MISS with near-miss lines naming `evidence`.
+- `SEVERITY SHIFT` asserted on item 05 vs v1.5.2 (non-zero, known); `--collateral` asserted on a synthetic fixture where a second persona matches a `persona_any` rule.
+- Deliverable: green unit tests; both pass files committed; collateral list committed.
 
-**Phase 2 — Replay gate, synthetic verdict fixtures, CI** (FR-18, FR-19)
+**Phase 2 — Replay gate, synthetic fixtures, CI** (FR-18, FR-19)
 
-- Hand-write `expected-v1.9.0.known.json` (items 03 and 05, from `BASELINE-NOTES.md`) **before** generating `expected-v1.9.0.json` with `--json`.
-- `tests/fixtures/self-eval-synthetic/`: (i) one `seeded` blocker rule + one scorecard whose matching finding is `major` → report says BLOCK, exit non-zero; (ii) same with `observed` → WARN, exit 0; (iii) two pins with differing `corpus_version` → `--compare` refuses; (iv) same corpus, different rosters → delta line printed first.
-- `tests/fixtures/self-eval-pin/`: synthetic results dir of 4 run dirs (2 corpus matches, 1 non-corpus, 1 with a non-`success` persona) for `pin_baseline()` (test-lead-missing-test).
-- `scripts/test-self-eval.sh`: unit tests → re-score pin with `--json` → diff vs generated fixture → diff vs `known.json` → negative test (flipped fixture must fail) → synthetic fixtures. **No skip path**; asserts item count == `corpus_items`. `.github/workflows/ci.yml` step.
-- Deliverable: green CI on ubuntu + macos; the negative test demonstrably red when the flip is applied.
+- Hand-write `expected-v1.9.0.known.json` for **all five items** from `BASELINE-NOTES.md` with the derivation method in its header, **before** generating `expected-v1.9.0.json`.
+- `tests/fixtures/self-eval-synthetic/`: (i) seeded blocker matched at major → BLOCK, exit≠0; (ii) observed, same → WARN, exit 0; **(iii) seeded blocker matched at blocker → MATCH, no BLOCK, exit 0** (test-lead rev 3 "missing presence pair"); (iv) two pins with disjoint corpus → `--compare` refuses; (v) two pins sharing items with differing sha → delta line names them, recall over the identical-sha subset; (vi) same corpus, different rosters → roster delta first; (vii) contested pairing for the shuffle test; (viii) two pins with a known non-zero SHIFT.
+- `tests/fixtures/self-eval-pin/`: synthetic results dir (2 corpus, 1 non-corpus, 1 non-`success` persona).
+- `scripts/test-self-eval.sh`: unit tests → re-score pin `--json` → diff vs generated → diff vs `known.json` → **scorer-mutation negative tests n1/n2/n3** → fixture-flip (labelled diff-step check) → synthetic fixtures → literal item-count `5`. No skip path. `ci.yml` step.
+- Deliverable: green CI on ubuntu + macos; each of n1/n2/n3 demonstrably red when its mutation is applied.
 
-**Phase 3 — Pins and comparability** (FR-13..FR-17)
+**Phase 3 — Pins, comparability, Claude Code command** (FR-14..FR-17)
 
-- `pin_baseline(benchmarks_dir, version, results_dir, corpus)`: read from `results_dir`; pin only dirs whose `MANIFEST.json.artifact_path` matches a corpus file; `skipped[]`; per-run `personas_run[].name` with `outcome == success`; record `schema_version` and `corpus_version`.
-- `--compare VERSION`: per decision 13. Unit-tested on the synthetic pins from Phase 2, not on the live `.council/` (which grows with every review — the "17 dirs" figure in rev 2 was stale within the hour).
-- Re-pin v1.9.0 to populate roster and version fields (results byte-identical).
-- Deliverable: unit tests green; `--compare v1.5.2` runs and leads with the roster delta for every item; the live `.council/` pin is a demo, not the test.
+- `pin_baseline(benchmarks_dir, version, results_dir, corpus)`: `results_dir` param; corpus-match filter; `skipped[]`; per-run `personas`; `corpus: {id: sha256}` derived from run MANIFESTs; `schema_version`.
+- `--compare` per decision 13; unit-tested on fixtures (iv)/(v)/(vi).
+- Re-pin v1.9.0 (results byte-identical) to populate `corpus` and `personas`.
+- `commands/self-eval.md` for Claude Code; `CHANGELOG.md` v1.4.0 correction.
+- Deliverable: `--compare v1.5.2` runs, leads with item-set and roster deltas; SC-5.
 
-**Phase 4 — Claude Code command** (FR-16)
+**Phase 4 — Fixtures 06a, 06b, 07** (FR-11, FR-12) *(gated)*
 
-- `commands/self-eval.md` modelled on `.opencode/commands/self-eval.md`; every shell-inject block passes `scripts/validate-shell-inject.sh`.
-- Flags: `--item`, `--pin`, `--compare`, `--results-dir`, `--collateral`. Scorer-only path when runs exist.
-- `CHANGELOG.md`: the v1.4.0 entry claimed a Claude Code self-eval command that only existed for OpenCode (product-manager-1190f16e). Correct the historical entry in place and name the gap in the v1.10 entry. No user report exists to cite; say so.
-- Deliverable: SC-5.
-
-**Phase 5 — Fixtures 06a, 06b, 07** (FR-11, FR-12) *(gated: live runs need explicit approval)*
-
-- Author the three fixtures and their expected files per spec FR-11/FR-12; 06a's no-op proof is executable (decision 14).
-- **Gate:** present the fixtures and their classifier output; the approver is the repo owner; approval is recorded as a line in the fixture's `provenance` block with the date. Cost stated as a fan-out count per fixture (from `bin/dc-classify.sh` + `dc-budget-plan.sh` dry output), not a token ratio (sre-cost, product-manager-approver).
-- Run, score, pin as `v1.10.0-fixtures`, extend `known.json` with the seeded rows, update `MANIFEST.json` `corpus_version`.
-- Deliverable: three baselined fixtures; `not_expected` exercised on 06a and 07; a `seeded` row exists on disk outside the synthetic fixtures.
+- Author fixtures + expected files; 06a's no-op proof executable.
+- **Gate:** present fixtures, `dc-classify.sh`/`dc-budget-plan.sh` output per fixture, and the effective cap from `config.json`. Approver is the repo owner; approval recorded in each fixture's `provenance` with date. **One attempt per fixture**; a non-`success` persona is recorded, not re-run (ENGN-07). Ceiling = the configured `--cap-usd` (devils-advocate rev 3, sre rev 3).
+- Run, score, pin `v1.10.0-fixtures`; extend `known.json`; bump the gate's literal count; `--compare v1.9.0` from the new pin prints the item-set delta and compares the five shared items.
+- Deliverable: three baselined fixtures; a `seeded` row on disk outside the synthetic fixtures.
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| Rule migration is judgement; a widened rule could hide a real regression | `--collateral` lists what else each widened rule matches, in the pin and in v1.5.2; SC-1 is split so the migration's effect is asserted separately from the scorer's (decision 9). |
-| Replay fixture becomes a rubber stamp | Hand-written `known.json` is never regenerated; negative test proves the gate can go red (decision 10). |
-| Gate goes green having scored nothing | No skip path; item-count assertion (decision 11). |
-| One-to-one pairings differ across filesystems | Sorted inputs + shuffle-invariance test; pairings recorded (decision 12). |
-| Normalisation still too weak; new fixtures produce vocabulary misses | Near-miss diagnosis makes each one a one-line, cited rule edit. Accepted. |
-| `restart` and `rollout` stay MISS after dropping `evidence` from `match_fields` | Correct: those personas quoted the flaw and claimed something adjacent. If the author disagrees, the fix is a cited vocabulary widening, visible in `--collateral`. |
-| `severity_source: observed` everywhere means no on-disk BLOCK path until Phase 5 | Synthetic fixture (i) exercises it in Phase 2 with exit-code assertion. |
-| Phase 0 YAML lands before the scorer that reads it | Scorer reads `schema_version` and fails with a named error on mismatch, not a `KeyError` (sre-rollback-coupling). |
-| Phase 5 live runs cost real money | Gated; approver and record named; cost stated as fan-out count. |
+| Rule migration is judgement | One policy (decision 3); `--collateral` in the pin and over v1.5.2; pass (b) is a committed diff, not prose. |
+| Replay fixture becomes a rubber stamp | `known.json` covers all five items, hand-derived with method stated; scorer-mutation negative tests n1–n3. |
+| Gate goes green having scored nothing | No skip path; literal item count independent of the MANIFEST under test. |
+| Pairings differ across filesystems | Sorted inputs; contested-fixture shuffle test with `delete sorted()` as the named mutation. |
+| A widened rule hides a real regression | Collateral lists; SC-1 split (spec). |
+| Old scorer + v2 YAML on `main` | Cannot happen: migration and scorer land in one phase (decision 15); new scorer + old YAML is defined (decision 14). |
+| Phase 4 grows the corpus and breaks comparison or the gate | `--compare` uses the intersection (decision 13); gate literal is bumped deliberately (decision 11). |
+| Phase 4 live runs cost real money | Gated, recorded, one attempt per fixture, ceiling = configured cap. |
 | `commands/self-eval.md` shell-inject blocks fail the pre-parser | Copy the OpenCode command's shapes; run the validator before commit. |
 
 ## Test strategy
 
-- **Unit** (`tests/test_self_eval.py`): one per FR-01..FR-10 and FR-21, the patch's four, shuffle-invariance, collateral, severity-shift, `pin_baseline` filter, `--compare` refusal + delta. Each test's docstring names the implementation change that would break it.
-- **Replay** (`scripts/test-self-eval.sh`): generated fixture diff + hand-written `known.json` diff + negative test + synthetic verdict/exit-code pairs. No skip path.
-- **Persona validator**: structural `scorecard-schema` ⇒ `Write` rule with a negative fixture that contains no prose cue.
-- **Command**: `claude plugin validate .` + shell-inject pre-parser in CI; SC-5 manual once.
-- **Live** (Phase 5 only): three fixture runs, approved and recorded individually.
+- **Unit**: one per FR; the patch's four; contested shuffle; collateral; non-zero SHIFT; `pin_baseline` filter; `--compare` delta/refusal; three-way budget-plan; v1 read mode. Each docstring names the implementation change that breaks it.
+- **Replay**: `old-scorer-outcomes.json` diff (pass a), `expected-v2-outcomes.json` diff (pass b), `known.json` diff (all five items), scorer-mutation negatives n1–n3, literal count.
+- **Persona validator**: structural rule, negative fixture with no prose cue.
+- **Command**: `claude plugin validate .` + shell-inject pre-parser in CI; SC-5 once.
+- **Live** (Phase 4 only): three fixture runs, one attempt each, approved and recorded.
