@@ -1,7 +1,7 @@
 ---
 name: fixture-valid-bench
 description: "Test fixture — well-formed bench persona for validator self-tests. References only signal IDs that exist in lib/signals.json."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice

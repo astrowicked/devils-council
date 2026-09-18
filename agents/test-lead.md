@@ -2,7 +2,7 @@
 name: test-lead
 description: "Bench persona. Catches circular tests, flaky patterns, and src-vs-test diff imbalance. Triggers on diffs where source changes outpace test changes."
 model: inherit
-tools: [Read, Grep, Glob]
+tools: [Read, Grep, Glob, Write]
 skills:
   - persona-voice
   - scorecard-schema

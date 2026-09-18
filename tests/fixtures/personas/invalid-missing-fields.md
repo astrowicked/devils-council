@@ -1,7 +1,7 @@
 ---
 name: fixture-invalid-missing-fields
 description: "Test fixture — intentionally omits primary_concern so the validator rejects it."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice

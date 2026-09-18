@@ -1,7 +1,7 @@
 ---
 name: fixture-invalid-empty-banned-phrases
 description: "Test fixture — banned_phrases is an empty list."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice
