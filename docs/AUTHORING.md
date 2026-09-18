@@ -70,6 +70,15 @@ validator automatically on edits to `agents/*.md`. CI runs it on every
 push. If you bypass the local hook, CI will catch you — the validator
 is the source of truth for what passes.
 
+## Tools
+
+If you declare a `tools:` list, it must include `Write`. Every critic persona preloads the
+`scorecard-schema` skill and writes its scorecard draft to the run directory; a persona
+without `Write` returns its findings inline and the run records it as
+`failed_missing_draft`. The validator checks this structurally (rule R11: `skills` contains
+`scorecard-schema` and `tools` is declared, so `tools` must contain `Write`). Leaving
+`tools:` out entirely is fine; the agent inherits every tool.
+
 ## For Bench Personas Only
 
 If your persona is `tier: bench`, you must provide a non-empty

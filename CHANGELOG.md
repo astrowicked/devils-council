@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`junior-engineer` now actually spawns on code-diff reviews.** Its sidecar has declared `always_invoke_on: [code-diff]` since v1.1, but `bin/dc-budget-plan.sh` read the artifact type from `.artifact_type` while `dc-prep.sh` writes it as `.detected_type`, so the bypass never matched on a real run. Both keys are read now. **Every code-diff review spawns one more persona than before, and it sits outside the budget cap by design** (D-06). Found while pinning the v1.9.0 self-eval baseline (`benchmarks/v1.9.0/BASELINE-NOTES.md`).
+- **`test-lead` can write its scorecard.** Its `tools:` list was `[Read, Grep, Glob]`, so every run that triggered it returned findings inline and recorded `failed_missing_draft`. `Write` added.
+
+### Added
+
+- **Validator rule R11:** a persona that preloads `scorecard-schema` and declares `tools:` must include `Write`. Keyed on the skill preload, not on body prose, so rewording can't dodge it. The `create-persona` scaffolder templates and `docs/AUTHORING.md` updated to match; this is a contract change for anyone authoring custom personas with a restricted `tools:` list.
+
 ## [1.9.0] - 2026-09-11
 
 ### Added
