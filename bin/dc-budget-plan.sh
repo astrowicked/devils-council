@@ -80,10 +80,12 @@ fi
 TRIGGERED_JSON=$(jq -c '.triggered_personas // []' "$MANIFEST")
 
 # --- always_invoke_on bypass (D-05, D-06) ---
-# Scan persona-metadata/*.yml for always_invoke_on fields matching the artifact_type.
+# Scan persona-metadata/*.yml for always_invoke_on fields matching the artifact type.
 # These personas bypass both the classifier and the budget cap — they are auto-appended
 # to SPAWN_BENCH unconditionally and are NOT counted against MAX_SPAWNABLE.
-ARTIFACT_TYPE=$(jq -r '.artifact_type // ""' "$MANIFEST")
+# dc-prep.sh writes the type as `detected_type`; older MANIFESTs carry `artifact_type`.
+# Reading only the legacy key meant this block never fired on a real run (spec 002 FR-24).
+ARTIFACT_TYPE=$(jq -r '.detected_type // .artifact_type // ""' "$MANIFEST")
 ALWAYS_INVOKE_JSON='[]'
 if [ -n "$ARTIFACT_TYPE" ]; then
   PERSONA_DIR="${REPO_ROOT}/persona-metadata"

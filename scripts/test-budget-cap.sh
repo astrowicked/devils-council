@@ -150,6 +150,23 @@ assert_manifest_field "9bench-all-triggered" "$mf" '.personas_skipped | map(sele
 # Verify the 3 skipped are the bottom-3 by priority: test-lead, executive-sponsor, competing-team-lead
 assert_manifest_field "9bench-all-triggered" "$mf" '.personas_skipped | map(.persona) | sort | join(",")' 'competing-team-lead,executive-sponsor,test-lead'
 
+# Case 7-9: always_invoke_on reads the artifact type the MANIFEST actually carries.
+# dc-prep.sh writes `detected_type`; older MANIFESTs carry `artifact_type`. junior-engineer's
+# sidecar declares always_invoke_on: [code-diff], so it must appear for either key on a
+# code-diff and must NOT appear on a plan. Case 9 is the one that goes red if the fix is
+# replaced by an unconditional append (spec 002 FR-24, D-5).
+out=$(run_case "always-invoke-detected-code-diff" "budget-always-invoke-detected-code-diff.json" "$REPO_ROOT/config.json")
+spawn=$(extract_spawn "$out")
+assert_spawn_equals "always-invoke-detected-code-diff" "$spawn" "junior-engineer"
+
+out=$(run_case "always-invoke-legacy-artifact-type" "budget-always-invoke-legacy-artifact-type.json" "$REPO_ROOT/config.json")
+spawn=$(extract_spawn "$out")
+assert_spawn_equals "always-invoke-legacy-artifact-type" "$spawn" "junior-engineer"
+
+out=$(run_case "always-invoke-detected-plan" "budget-always-invoke-detected-plan.json" "$REPO_ROOT/config.json")
+spawn=$(extract_spawn "$out")
+assert_spawn_equals "always-invoke-detected-plan" "$spawn" ""
+
 # Bonus validation: --cap-usd non-numeric → exit 2 (D-58 no-sentinel rule)
 set +e
 bash "$REPO_ROOT/bin/dc-budget-plan.sh" "/tmp" --cap-usd=unlimited --config="$REPO_ROOT/config.json" >/dev/null 2>&1
