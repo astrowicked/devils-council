@@ -1,0 +1,90 @@
+## Contradictions
+
+- **Staff Engineer** (staff-engineer-4334d66e): «50k jobs/day is ~1.5M messages/month, which is under a dollar on SQS's published per-request pricing and zero incremental spend on Redis you already run. Cost does not discriminate between any of the three options at this volume, so leaving it open pretends a decision axis exists where none does.»
+  **FinOps Auditor** (finops-auditor-f8779fa7): «The only real answer to 'what happens if Redis fails' is a Multi-AZ replica, which is a second node billed at the same hourly rate as the primary — that doubles the cluster's line item and is the actual cost of choosing BullMQ, yet the RFC books it as $0 under 'reuses existing infra'.»
+  *Tension:* Staff Engineer says cost is a non-axis and the question should be closed; FinOps says the cost is real, sits on the Redis side (replica node plus the ~$160/month node-size step in finops-auditor-0fa1e8d8), and is hidden by the "reuses existing infra" framing. Product Manager (product-manager-6edd417f) sides with computing it and naming a budget owner.
+
+- **Staff Engineer** (staff-engineer-dfd8fdbc): «Option 2 is 'build our own queue on Postgres' and the RFC lists it without rejecting it. LISTEN/NOTIFY drops notifications when no listener is connected and gives you no retry, no dead-letter, and no visibility timeout for free; every one of those is code you would write and own. It should be struck with a reason, not left standing as a considered alternative.»
+  **Dual-Deploy Reviewer** (dual-deploy-reviewer-71302daf): «The option list has no deployment-mode column. Option 3 cannot run in an air-gapped self-hosted install at all, and option 2 is the only one that runs on infra every KOTS install already ships (the application Postgres). The RFC rejected the single option with a guaranteed single-tenant fallback without recording that property as a criterion.»
+  *Tension:* Staff Engineer wants the Postgres option struck as a hand-rolled queue; Dual-Deploy wants it kept in play as the only option with zero new stateful components on a KOTS install. Both agree the RFC gives no reason either way.
+
+- **Staff Engineer** (staff-engineer-f4df3a4e): «The proposal's only stated merit is reuse of a Redis cluster the RFC never characterizes. A cluster provisioned as a cache (LRU eviction, no AOF) will evict or drop queued jobs under memory pressure, and the first open question already concedes BullMQ cannot survive a Redis loss. If the existing cluster is a cache, 'reuses existing infra' is false: you need a second, persistence-configured Redis, and the one advantage over SQS disappears.»
+  **Air-Gap Reviewer** (air-gap-reviewer-b463d561): «SQS only exists at `sqs.<region>.amazonaws.com`; it is disqualified outright for any customer cluster with no route to AWS, yet the RFC rejects it on cost and familiarity alone, so the next engineer who reopens this RFC when Redis durability bites will re-pick SQS with no record that it strands the self-hosted install.»
+  *Tension:* Staff Engineer treats SQS as the live fallback if the Redis reuse claim fails; Air-Gap says SQS is unreachable from a self-hosted install and names exactly that re-pick as the failure it is guarding against.
+
+- **Dual-Deploy Reviewer** (dual-deploy-reviewer-164d3352): «In SaaS the `existing Redis cluster` is one keyspace shared by every tenant, so email bodies for all customers sit in the same Redis with only a BullMQ queue name between them. The RFC names no per-tenant queue prefix, no per-tenant Redis logical DB, and no key ACL. In self-hosted this question is moot because the customer owns the Redis; the exposure is SaaS-only and the RFC does not say which mode it is asking about.»
+  **Air-Gap Reviewer** (air-gap-reviewer-a9511435): «The retention question is sharper on a customer's box than on ours: email bodies parked in a Redis the customer operates means their PII sits in a datastore we ship, on their disk, with an RDB/AOF persistence default the RFC has not chosen, and their compliance team, not ours, has to answer for it.»
+  *Tension:* Dual-Deploy calls the PII-in-Redis exposure SaaS-only and moot in self-hosted; Air-Gap says it is sharpest in self-hosted because the customer's compliance team inherits a persistence default we never chose.
+
+- **Staff Engineer** (staff-engineer-309c137d): «Storing rendered email bodies in the queue is the design choice that creates the PII question, the Redis memory footprint, and most of the durability blast radius. Queue a reference (recipient id, template id, render params) and render at send time; the body never touches Redis and this open question is deleted rather than answered.»
+  **Product Manager** (product-manager-eabed2ba): «The PII question is phrased as 'acceptable?' with no addressee, yet the proposal section already commits to the option that creates the exposure; a privacy decision cannot be an open question owned by the engineer who wrote the RFC.»
+  *Tension:* Staff Engineer wants the privacy question engineered out of existence by the RFC author; Product Manager says the author is the wrong party to close it and wants a named privacy/legal owner to decide. Compliance Reviewer (compliance-reviewer-b475f817) frames it as a design-time minimisation choice under GDPR Art. 25, which sits between the two.
+
+## Top-3 Blocking Concerns
+
+1. **Compliance Reviewer** (compliance-reviewer-84c97149): Target `INPUT.md:19` — job payload retention. Email bodies and recipient addresses are personal data with no stated storage limit, and BullMQ's defaults keep completed and failed jobs in Redis indefinitely. sev=blocker. Candidate by severity; the same retention default is independently raised by SRE (sre-103de250), Security Reviewer (security-reviewer-cdb93d55), and FinOps Auditor (finops-auditor-0fa1e8d8).
+2. **Dual-Deploy Reviewer** (dual-deploy-reviewer-a26d6efd): Target `INPUT.md:8` — self-hosted Redis endpoint. The winning option is justified by a Redis cluster that exists only in the SaaS control plane; a KOTS install has no Redis to connect to and the RFC names neither a bundled StatefulSet nor an external-endpoint config field. sev=blocker. Candidate by severity; Air-Gap Reviewer (air-gap-reviewer-11c2bd53) raises the same absence from the image-mirroring side.
+3. **SRE** (sre-3c0a892b): Target `## Options considered` — existing Redis cluster eviction policy. If the shared cluster runs any `maxmemory-policy` other than `noeviction`, the nightly enqueue silently evicts queued jobs and nothing pages. sev=major. Candidate because Staff Engineer (staff-engineer-f4df3a4e) and Devil's Advocate (devils-advocate-3378d828) raise the identical uncharacterized-cluster premise; FinOps (finops-auditor-f8779fa7) prices the fix.
+
+## Agreements
+
+- **Cache-tier Redis is unfit for a durable queue as described.** Staff Engineer (staff-engineer-f4df3a4e), SRE (sre-3c0a892b), and Devil's Advocate (devils-advocate-3378d828) all ask for the cluster's `maxmemory-policy` and persistence mode before the reuse claim stands.
+- **Queue a reference, not a rendered body.** Staff Engineer (staff-engineer-309c137d), SRE (sre-103de250), Security Reviewer (security-reviewer-9a8fc039), Compliance Reviewer (compliance-reviewer-b475f817), FinOps Auditor (finops-auditor-0fa1e8d8), and Air-Gap Reviewer (air-gap-reviewer-a9511435) converge on the same payload change from six different concerns.
+- **`removeOnComplete` / `removeOnFail` defaults are an unbounded retention of PII.** SRE (sre-103de250), Security Reviewer (security-reviewer-cdb93d55), Compliance Reviewer (compliance-reviewer-84c97149), and FinOps Auditor (finops-auditor-0fa1e8d8) name the same BullMQ default and ask for bounded age/count.
+- **50k/day hides a burst.** SRE (sre-958ffdda) and Devil's Advocate (devils-advocate-c5027327) both say the daily average conceals the nightly batch and that the 2m p99 is a peak-throughput requirement; Product Manager (product-manager-20b6b686) adds that the number itself has no owner.
+- **The shared cluster has no named access boundary.** Security Reviewer (security-reviewer-b910677b), Compliance Reviewer (compliance-reviewer-c72860fc), Dual-Deploy Reviewer (dual-deploy-reviewer-164d3352), and Product Manager (product-manager-38b659b9) all ask who else can read or write the Redis the queue lands in.
+- **Monitoring is a question, not a design.** SRE (sre-74fc7366), Compliance Reviewer (compliance-reviewer-099fb6a2), Dual-Deploy Reviewer (dual-deploy-reviewer-ef394446), and Devil's Advocate (devils-advocate-7ba1fb3f) agree no metric, exporter, or owner is named; SRE specifies oldest-waiting-job age as the SLO-mapped metric.
+- **"What happens if Redis fails" is the reliability story, parked.** SRE (sre-cfd61c07), Dual-Deploy Reviewer (dual-deploy-reviewer-9bf4caea), and FinOps Auditor (finops-auditor-f8779fa7) agree the answer differs by mode and carries a cost the RFC books as zero.
+- **The cost comparison was never run.** Product Manager (product-manager-6edd417f), Devil's Advocate (devils-advocate-eff4e65b), and FinOps Auditor (finops-auditor-a787bc51) ask for the SQS and Redis numbers in the options table; Staff Engineer dissents on whether the result matters (see Contradictions).
+
+## Also Raised
+
+- Staff Engineer: `## Options considered` — staff-engineer-f4df3a4e — major
+- Staff Engineer: `## Open questions` — staff-engineer-309c137d — major
+- Staff Engineer: `## Open questions` — staff-engineer-4334d66e — minor
+- Staff Engineer: `## Options considered` — staff-engineer-dfd8fdbc — minor
+- SRE: `## Open questions` — sre-cfd61c07 — major
+- SRE: `## Context` — sre-958ffdda — major
+- SRE: `## Open questions` — sre-74fc7366 — major
+- SRE: `## Open questions` — sre-103de250 — major
+- SRE: `## Proposal` — sre-228a7cd8 — major
+- Product Manager: `## Context` — product-manager-20b6b686 — major
+- Product Manager: `## Proposal` — product-manager-38b659b9 — major
+- Product Manager: `## Open questions` — product-manager-eabed2ba — major
+- Product Manager: `## Options considered` — product-manager-6edd417f — minor
+- Devil's Advocate: `## Proposal` — devils-advocate-3378d828 — major
+- Devil's Advocate: `## Context` — devils-advocate-c5027327 — major
+- Devil's Advocate: `## Context` — devils-advocate-d5bf114b — minor
+- Devil's Advocate: `## Proposal` — devils-advocate-7ba1fb3f — minor
+- Devil's Advocate: `## Options considered` — devils-advocate-eff4e65b — minor
+- Security Reviewer: `## Proposal` — security-reviewer-b910677b — major
+- Security Reviewer: `## Open questions` — security-reviewer-9a8fc039 — major
+- Security Reviewer: `## Context` — security-reviewer-4505c195 — major
+- Security Reviewer: `## Open questions` — security-reviewer-cdb93d55 — minor
+- Compliance Reviewer: `INPUT.md:13` — compliance-reviewer-b475f817 — major
+- Compliance Reviewer: `INPUT.md:8` — compliance-reviewer-c72860fc — major
+- Compliance Reviewer: `INPUT.md:17` — compliance-reviewer-099fb6a2 — minor
+- Dual-Deploy Reviewer: `INPUT.md:13` — dual-deploy-reviewer-7fd6673c — major
+- Dual-Deploy Reviewer: `INPUT.md:19` — dual-deploy-reviewer-164d3352 — major
+- Dual-Deploy Reviewer: `INPUT.md:17` — dual-deploy-reviewer-ef394446 — minor
+- FinOps Auditor: `## Open questions (INPUT.md:18)` — finops-auditor-a787bc51 — major
+- FinOps Auditor: `## Open questions (INPUT.md:19)` — finops-auditor-0fa1e8d8 — major
+- FinOps Auditor: `## Open questions (INPUT.md:16)` — finops-auditor-f8779fa7 — minor
+- Air-Gap Reviewer: `## Context` — air-gap-reviewer-7306511e — major
+- Air-Gap Reviewer: `## Proposal` — air-gap-reviewer-11c2bd53 — major
+- Air-Gap Reviewer: `## Options considered` — air-gap-reviewer-b463d561 — minor
+- Air-Gap Reviewer: `## Open questions` — air-gap-reviewer-a9511435 — minor
+
+Outside the D-34 candidate set (single-persona target, non-blocker), listed so nothing is silently dropped: dual-deploy-reviewer-71302daf (`INPUT.md:7-10`, major) and dual-deploy-reviewer-9bf4caea (`INPUT.md:16`, major); both are referenced above in Contradictions and Agreements.
+
+## Raw Scorecards
+
+- [staff-engineer.md](./staff-engineer.md)
+- [sre.md](./sre.md)
+- [product-manager.md](./product-manager.md)
+- [devils-advocate.md](./devils-advocate.md)
+- [security-reviewer.md](./security-reviewer.md)
+- [compliance-reviewer.md](./compliance-reviewer.md)
+- [dual-deploy-reviewer.md](./dual-deploy-reviewer.md)
+- [finops-auditor.md](./finops-auditor.md)
+- [air-gap-reviewer.md](./air-gap-reviewer.md)

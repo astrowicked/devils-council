@@ -1,0 +1,483 @@
+{
+  "artifact_path": "benchmarks/corpus/04-multi-signal.md",
+  "detected_type": "plan",
+  "run_dir": ".council/20260916T181006Z-04-multi-signal",
+  "started_at": "2026-09-16T18:10:06Z",
+  "sha256": "9a58ec2350c509e4a26984d0d8f6cc6e209eca353dd43d6ec84eaab3beb63c5e",
+  "nonce": "5f2080bf",
+  "bytes": 3670,
+  "personas_run": [
+    {
+      "name": "staff-engineer",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "staff-engineer-9bc61e67",
+          "target": "## Shared API Contract",
+          "claim": "The plan removes a header a named consumer parses today and adds a second rate-limit surface in the body at the same time; billing-service breaks on deploy and the gateway now carries two ways to say one number.",
+          "severity": "blocker",
+          "category": "contract-break"
+        },
+        {
+          "id": "staff-engineer-e358b834",
+          "target": "## Executive Summary",
+          "claim": "The Express-to-Fastify swap is the one deliverable with no stated motivation, no consumer asking for it, and no measured problem it fixes, yet it is what puts 14 files under change during an auth rewrite and a compliance push.",
+          "severity": "major",
+          "category": "yagni"
+        },
+        {
+          "id": "staff-engineer-0a757bf1",
+          "target": "## Infrastructure (AWS)",
+          "claim": "One audit log gets three stores: an Aurora cluster in CDK, a Bitnami PostgreSQL subchart in Helm, and an Object-Lock S3 bucket for PCI; the plan never says which one is the record and which two are copies.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-a6e85265",
+          "target": "## Compliance and Audit",
+          "claim": "The summary scopes this to GDPR audit logging; the compliance section then commits the gateway to HIPAA, PCI, and a SOC2 anomaly-detection capability that does not exist, without establishing that this gateway ever touches ePHI or cardholder data.",
+          "severity": "major",
+          "category": "scope"
+        },
+        {
+          "id": "staff-engineer-27944138",
+          "target": "## Authentication Changes",
+          "claim": "The gateway verifies tokens against a remote JWKS, so it holds no signing secret; the 24-hour Secrets Manager rotation names nothing in the plan that actually rotates.",
+          "severity": "minor",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-7be51a31",
+          "target": "## Authentication Changes",
+          "claim": "`createHash` is imported and never used; the snippet is a resource-server JWT check, and PKCE (the stated flow) happens in the client, not here.",
+          "severity": "nit",
+          "category": "dead-code"
+        },
+        {
+          "id": "staff-engineer-0e48497a",
+          "target": "### values.yaml changes",
+          "claim": "Chart 3.0.0 ships image 2.0.0; two independent version lines for one artifact drift from the first release and nobody has defined what a chart major bump means without an image change.",
+          "severity": "nit",
+          "category": "complexity"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "sre",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "sre-708c03e8",
+          "target": "## Shared API Contract",
+          "claim": "The plan ships a known break of billing-service: the header it parses is dropped in the same deploy that adds a required response field, so the first canary pod that takes a /v2/api/usage request starts corrupting usage billing, and the page lands on the Billing Team's rotation for a gateway change they did not deploy.",
+          "severity": "blocker",
+          "category": "contract-break"
+        },
+        {
+          "id": "sre-9e23bbc7",
+          "target": "## Executive Summary",
+          "claim": "There is no rollback plan: the plan swaps the HTTP framework, replaces session auth with bearer tokens, and bumps the chart major in one initiative, and never says what happens to a user holding an OAuth2 access token when we roll the gateway back to the session-based build at 3am.",
+          "severity": "major",
+          "category": "rollback"
+        },
+        {
+          "id": "sre-4591ed55",
+          "target": "## Authentication Changes",
+          "claim": "JWKS is fetched from the issuer at module load with no timeout, no cooldown, and no fallback; a missing AUTH_ISSUER_URL throws inside `new URL()` before the process listens, so a bad env var puts all 3 replicas in CrashLoopBackOff at once, and an issuer outage during a rolling restart means new pods can validate zero tokens while old pods are being terminated.",
+          "severity": "major",
+          "category": "dependency"
+        },
+        {
+          "id": "sre-81849be6",
+          "target": "## Authentication Changes",
+          "claim": "Moving to 24-hour rotation turns a quarterly manual event into 365 unattended rotations a year, each one a chance to invalidate the secret the running pods have cached, and the plan carries no overlap window, no re-read strategy, no rotation-failure alert, and no tests for the rotation path.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-80fefb28",
+          "target": "## Performance Considerations",
+          "claim": "The audit log write is on every request and the read path already degrades to a sequential scan at the stated volume, but the plan never says whether the gateway fails closed or open when AuditDB is slow or down; fail-closed is a full API outage triggered by a database on another team's dashboard, fail-open is a silent HIPAA/PCI gap nobody is paged for.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-9146fd25",
+          "target": "## Compliance and Audit",
+          "claim": "Six-year retention with no deletion schedule at 50M rows/month is 3.6 billion rows in one Aurora table with no partitioning plan, plus an Object Lock bucket that by definition cannot be pruned; the storage-full page arrives before the retention question is ever answered.",
+          "severity": "major",
+          "category": "capacity"
+        },
+        {
+          "id": "sre-d03c05e1",
+          "target": "## Performance Considerations",
+          "claim": "With no request rate and no p99 budget there is no SLO, so there is no alert threshold, so the first signal that the per-request validation loop has grown past the tipping point will be a customer ticket, not a page.",
+          "severity": "minor",
+          "category": "observability"
+        },
+        {
+          "id": "sre-ce3ed00f",
+          "target": "### values.yaml changes",
+          "claim": "Chart 3.0.0 ships image tag 2.0.0, so `helm rollback` to the previous chart revision may or may not roll the image, and the on-call has to read two version numbers to know what is actually running.",
+          "severity": "nit",
+          "category": "rollback"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "product-manager",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "product-manager-8afa4313",
+          "target": "## Shared API Contract",
+          "claim": "The plan names Billing Team as the owner of the one consumer that parses `X-RateLimit-Count`, then drops that header in the same paragraph with no sign-off, migration window, or ticket from Billing Team — a named stakeholder's existing workflow breaks on deploy and nobody in this document asked them.",
+          "severity": "blocker",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-4ea59697",
+          "target": "## Executive Summary",
+          "claim": "Express-to-Fastify is a framework rewrite of a shared gateway with no requester: no ticket, no incident, no customer, no named sponsor, and a Q4 date with no owner — this reads as an engineering preference wearing a roadmap label.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-2f33f059",
+          "target": "## Compliance and Audit",
+          "claim": "The executive summary promises GDPR audit logging; the body silently expands scope to HIPAA, SOC2, and PCI with no compliance officer, customer contract, or audit finding named — and nothing in the plan establishes this gateway handles ePHI or cardholder data at all.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-93dcc931",
+          "target": "## Authentication Changes",
+          "claim": "The plan replaces session-based auth while its own consumer table shows Frontend Team's dashboard-bff depends on `/v2/api/sessions`, and nowhere does it say what happens to that endpoint or whether Frontend Team was told.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-2c0b4487",
+          "target": "## Helm Chart Updates",
+          "claim": "Air-gapped operators are an existing-workflow segment handed a major chart bump (3.0.0) plus a new mandatory pre-pull step, yet no self-hosted customer, field engineer, or support owner is named as having been consulted or as owning the upgrade notice.",
+          "severity": "minor",
+          "category": "business-alignment"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "devils-advocate",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "devils-advocate-26f5d3bc",
+          "target": "## Helm Chart Updates",
+          "claim": "The plan's entire definition of air-gap readiness is 'no image pulls at install time', but the auth design fetches signing keys over the network at runtime via a remote JWKS URL and never states that the issuer is reachable from inside an air-gapped cluster — the premise that air-gap is an install-time image problem, not a runtime egress problem, is what every self-hosted login depends on.",
+          "severity": "blocker",
+          "category": "air-gap"
+        },
+        {
+          "id": "devils-advocate-148f3499",
+          "target": "## Executive Summary",
+          "claim": "The headline deliverable — swapping Express for Fastify — is never justified anywhere in the plan, and the plan's own Performance section locates the hot-path cost in a per-rule validation loop and an unindexed Postgres query, neither of which is framework-bound; the premise that Express is the problem is undefended and contradicted by the artifact's own diagnosis.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-8184e616",
+          "target": "## Authentication Changes",
+          "claim": "The plan promises 'dual-deploy compatibility' in its summary and then anchors secret rotation on AWS Secrets Manager, an AWS-only service, without saying what the self-hosted equivalent is — and in a design where the gateway verifies tokens against a public JWKS, it never says which secret is being rotated in the first place.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "devils-advocate-9c8b821d",
+          "target": "## Compliance and Audit",
+          "claim": "'6 years' is presented as a GDPR Art. 5(1)(f) requirement, but 5(1)(f) is the integrity-and-confidentiality principle and prescribes no retention period; 5(1)(e) storage-limitation pushes toward minimisation, not a fixed floor — the number has no named source, and the 50M-rows/month Aurora sizing, the Object Lock duration, and the missing deletion schedule all inherit it.",
+          "severity": "major",
+          "category": "invented-threshold"
+        },
+        {
+          "id": "devils-advocate-39588d54",
+          "target": "## Compliance and Audit",
+          "claim": "The Executive Summary scopes compliance to GDPR, yet the section imposes HIPAA and PCI controls without ever stating that the gateway carries ePHI or cardholder data; the premise that all four regimes apply is unstated, and Object Lock, anomaly detection, and identity-on-read logging are all costed against it.",
+          "severity": "major",
+          "category": "scope-premise"
+        },
+        {
+          "id": "devils-advocate-d1ab4133",
+          "target": "## Compliance and Audit",
+          "claim": "Tamper protection is asserted on an S3 bucket with Object Lock, but the audit store the plan provisions, sizes, and queries is Aurora ('AuditDB', 50M rows/month, index on `accessed_at`); nothing describes a write path from Aurora to S3, so the mitigation names a store the plan never writes to — a risk restated as solved.",
+          "severity": "major",
+          "category": "circular-mitigation"
+        },
+        {
+          "id": "devils-advocate-c14fdd20",
+          "target": "## Executive Summary",
+          "claim": "'Phased rollout' is asserted once and no phase is ever named; the one cross-team break the plan admits — dropping a header `billing-service` parses — has no phase in which old and new responses coexist, so the premise that phasing protects consumers has no referent in the document.",
+          "severity": "minor",
+          "category": "unexamined-framing"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "security-reviewer",
+      "trigger_reason": "signal:auth_code_change,crypto_import",
+      "findings": [
+        {
+          "id": "security-reviewer-fd578609",
+          "target": "INPUT.md:21",
+          "claim": "The audience check is `process.env.AUTH_AUDIENCE` passed straight into jose. When that variable is unset, jose receives `audience: undefined` and skips the `aud` check entirely, so any token the issuer minted for any other client or API is accepted by this gateway. The plan ships this to self-hosted and air-gapped customers who set their own environment; a missing variable fails open, not closed.",
+          "severity": "blocker",
+          "category": "auth-bypass"
+        },
+        {
+          "id": "security-reviewer-36a8d197",
+          "target": "INPUT.md:20",
+          "claim": "`jwtVerify` is called with `audience` only; there is no `issuer` option and no `algorithms` allowlist. IdPs that share signing keys across tenants (the JWKS is the same for every tenant and only `iss` differs) will have their cross-tenant tokens accepted here because nothing compares `iss` to `AUTH_ISSUER_URL`.",
+          "severity": "major",
+          "category": "auth-bypass"
+        },
+        {
+          "id": "security-reviewer-88e6be86",
+          "target": "INPUT.md:36-38",
+          "claim": "The ALB is created with `internetFacing: true` and no listener, certificate, HTTPS redirect, or WAF association appears anywhere in the plan. Bearer tokens from the new OAuth2 flow ride on whatever listener gets added later; if that is port 80, every access token is readable by anyone on the path between client and ALB.",
+          "severity": "major",
+          "category": "transport-security"
+        },
+        {
+          "id": "security-reviewer-f28650f1",
+          "target": "INPUT.md:39-44",
+          "claim": "The Aurora cluster that will hold six years of GDPR, HIPAA and PCI access logs is declared without `storageEncrypted`. CDK's `DatabaseCluster` defaults that to false when no `storageEncryptionKey` is supplied, so the snapshot and the underlying volumes of the audit store are unencrypted by default. No `deletionProtection` is set either, so a single `cdk destroy` or console click removes the retention evidence.",
+          "severity": "major",
+          "category": "data-protection"
+        },
+        {
+          "id": "security-reviewer-73fb7072",
+          "target": "INPUT.md:120",
+          "claim": "The plan consolidates all gateway auth into OAuth2 + PKCE, but `partner-integrations` calls `/v2/api/webhooks`, an inbound endpoint that third parties hit without holding a token from our issuer. Either this endpoint is exempted from `validateToken` (an unauthenticated route on an internet-facing ALB) or partners break on day one. The artifact does not say which, and the consolidation makes the exemption the likely outcome.",
+          "severity": "major",
+          "category": "auth-gap"
+        },
+        {
+          "id": "security-reviewer-ee54e711",
+          "target": "INPUT.md:86-87",
+          "claim": "The tamper-protection claim rests on an S3 bucket with Object Lock, but every other line about the audit log describes a mutable Aurora table (`AuditDB`, `accessed_at` queries at 50M rows/month). The store that is actually queried is the one an attacker who compromises the gateway's DB credentials can UPDATE or DELETE from. Object Lock on a copy nobody reads does not protect the trail that gets audited.",
+          "severity": "major",
+          "category": "audit-integrity"
+        },
+        {
+          "id": "security-reviewer-0ab25a9d",
+          "target": "INPUT.md:56-58",
+          "claim": "The PostgreSQL dependency floats on `12.x` from the public Bitnami repository and the gateway image is pinned to a mutable tag `2.0.0` with no digest. Whoever can push to `registry.internal.corp` or whatever resolves `12.x` at package time controls what runs in the customer's cluster, and two air-gapped installs built a week apart can run different charts with no record of which.",
+          "severity": "minor",
+          "category": "supply-chain"
+        },
+        {
+          "id": "security-reviewer-e960bb70",
+          "target": "INPUT.md:27-28",
+          "claim": "The plan promises 24-hour automated rotation but never names the secret being rotated. The only auth code shown verifies tokens against a remote JWKS, which has no secret to rotate, and the unused `createHash` import hints at a PKCE or client-secret path that is not in the artifact. A rotation cadence for an unnamed secret consumed by an unshown code path is a claim without a line to check, and the test section confirms it: no tests for secret rotation.",
+          "severity": "minor",
+          "category": "secret-handling"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "compliance-reviewer",
+      "trigger_reason": "signal:compliance_marker",
+      "findings": [
+        {
+          "id": "compliance-reviewer-945e2535",
+          "target": "## Compliance and Audit",
+          "claim": "The audit store holds accessor identity (personal data) for 6 years with no purge job, and the plan cites Art. 5(1)(f) for a retention requirement that actually lives in GDPR Art. 5(1)(e) storage limitation — the 6-year figure has no named legal source and no deletion mechanism, so the AuditDB fails storage limitation on day one.",
+          "severity": "blocker",
+          "category": "data-retention"
+        },
+        {
+          "id": "compliance-reviewer-11d25cf6",
+          "target": "## Compliance and Audit",
+          "claim": "The plan records that the audit log drops user identity on read-only queries and then ships no work item, no schema change, and no test for the audit write path — HIPAA 164.312(b) requires audit controls that record who examined ePHI, and reads are exactly where ePHI is examined.",
+          "severity": "blocker",
+          "category": "audit-controls"
+        },
+        {
+          "id": "compliance-reviewer-49aed447",
+          "target": "## Compliance and Audit",
+          "claim": "The tamper-proofing claim points at an S3 Object Lock bucket, but the only audit store the CDK actually defines is the mutable Aurora cluster AuditDB — PCI DSS Req 10.5 requires the audit trail itself be protected from alteration, and rows in Postgres are alterable by any principal with write on the cluster; no bucket construct, Object Lock mode (Governance vs Compliance), or retention period appears anywhere in the plan.",
+          "severity": "major",
+          "category": "audit-integrity"
+        },
+        {
+          "id": "compliance-reviewer-0264da9b",
+          "target": "## Compliance and Audit",
+          "claim": "SOC2 CC7.2 is cited and then immediately conceded as absent with no phase, owner, or mechanism to close it — a monitoring control that exists only as a bullet does not detect anomalous access to the audit or session endpoints.",
+          "severity": "major",
+          "category": "monitoring"
+        },
+        {
+          "id": "compliance-reviewer-60738b21",
+          "target": "## Infrastructure (AWS)",
+          "claim": "The gateway ALB is internet-facing and the AuditDB cluster declares no storageEncrypted or listener/certificate settings — for a store holding accessor identity and ePHI access records, GDPR Art. 32(1)(a) and HIPAA 164.312(a)(2)(iv) call for encryption at rest and in transit to be declared, not defaulted.",
+          "severity": "minor",
+          "category": "encryption"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    }
+  ],
+  "findings_kept": 40,
+  "findings_dropped": 0,
+  "budget_usage": null,
+  "classification_warning": null,
+  "plugin_version": "1.9.0",
+  "classifier": {
+    "version": 1,
+    "deterministic_match_count": 3,
+    "needs_haiku": false,
+    "triggered_personas": [
+      "compliance-reviewer",
+      "security-reviewer"
+    ],
+    "trigger_reasons": {
+      "security-reviewer": [
+        "auth_code_change",
+        "crypto_import"
+      ],
+      "compliance-reviewer": [
+        "compliance_marker"
+      ]
+    }
+  },
+  "triggered_personas": [
+    "compliance-reviewer",
+    "security-reviewer"
+  ],
+  "trigger_reasons": {
+    "security-reviewer": [
+      "auth_code_change",
+      "crypto_import"
+    ],
+    "compliance-reviewer": [
+      "compliance_marker"
+    ]
+  },
+  "budget": {
+    "cap_usd": 0.5,
+    "per_persona_estimate_usd": 0.08,
+    "max_spawnable_bench": 6,
+    "spawned_bench_count": 2,
+    "skipped_personas": [],
+    "actual_cost_usd": null,
+    "over_budget": false,
+    "errors": [],
+    "always_invoked": []
+  },
+  "personas_skipped": [],
+  "validation": [
+    {
+      "persona": "staff-engineer",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "sre",
+      "findings_kept": 8,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "product-manager",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "devils-advocate",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "security-reviewer",
+      "findings_kept": 8,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "compliance-reviewer",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    }
+  ],
+  "cache_summary": {
+    "total_input_tokens": 0,
+    "total_cache_creation_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "overall_hit_ratio": 0,
+    "personas_count": 6,
+    "observable_reduction_pct": 0,
+    "measurement_available": false,
+    "note": "Agent() response usage metadata not surfaced by Claude Code harness in this environment; cache_stats populated with nulls. See 06-CACHE-SPIKE-MEMO.md."
+  },
+  "baseline_notes": [
+    "fan-out interrupted by org spend-limit HTTP 429 at ~12:14 MDT; 5 of 6 personas killed on their return turn. 4 had complete drafts on disk (validated as-is); compliance-reviewer had none and was re-spawned once after the limit reset. Staff-engineer unaffected."
+  ],
+  "suppressed_findings": [],
+  "synthesis": {
+    "ran": true,
+    "chair_persona": "council-chair",
+    "duration_ms": null,
+    "contradiction_count": 5,
+    "blocker_candidate_count": 8,
+    "top3_count": 1,
+    "also_raised_count": 26,
+    "missing_personas": [],
+    "validation": {
+      "passed": true,
+      "errors": []
+    }
+  }
+}

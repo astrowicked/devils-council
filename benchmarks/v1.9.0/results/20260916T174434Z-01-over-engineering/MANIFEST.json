@@ -1,0 +1,695 @@
+{
+  "artifact_path": "benchmarks/corpus/01-over-engineering.md",
+  "detected_type": "plan",
+  "run_dir": ".council/20260916T174434Z-01-over-engineering",
+  "started_at": "2026-09-16T17:44:34Z",
+  "sha256": "2c666cf6eaf5385756910c3c9819dda3412c919d7af2b8d4b387ee51e1e8ac98",
+  "nonce": "f3ae9530",
+  "bytes": 4068,
+  "personas_run": [
+    {
+      "name": "staff-engineer",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "staff-engineer-231570ce",
+          "target": "### Task 2: Template Engine",
+          "claim": "The notifications are password changes, billing updates and security alerts. Nobody A/B tests a password-change email for statistical significance, there are no legacy Liquid templates because the Context says notifications are rendered inline today, and a dependency graph with cascade invalidation exists to serve a template estate that does not exist yet. Six of the nine bullets have zero callers.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-b3f90127",
+          "target": "### Task 6: Multi-Region Active-Active Deployment",
+          "claim": "The stated problem is p99 spikes from inline sends. Nothing in Context asks for a second region, and active-active Postgres with conflict resolution plus MirrorMaker plus Redis Enterprise is the most expensive shape a queue consumer can take. It also breaks the plan's own dedup: the SET NX key is per-region until Redis replication catches up, so two consumers can each win the race and both send.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-fc10db20",
+          "target": "## Success Criteria",
+          "claim": "The plan throttles SES at 14/sec in Task 3 and then promises 10,000/sec sustained. At those two numbers the email backlog grows by ~9,986 per second and the 30s p99 is dead within the first second of load. The 10k figure has no source; Context describes account events, which is orders of magnitude below that.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-280e078d",
+          "target": "## Success Criteria",
+          "claim": "Exactly-once across an external HTTP side effect is not a thing this design can deliver. A crash between the Twilio call returning and the offset commit re-delivers the event; if SET NX runs before the send, a failed send is never retried; if it runs after, the window is open. SES exposes no idempotency key, so the provider cannot dedup for you either.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-fbd4d291",
+          "target": "## Architecture",
+          "claim": "Five stateful dependencies for a service whose state is 'was event X delivered'. Redis is doing four jobs (dedup, rate limit, template cache, preference cache); Postgres already holds delivery state and preferences and a unique index on event_id gives you dedup for free at account-event volume. S3 plus S3 event notifications plus a Redis compile cache is a slower, less auditable replacement for `git commit`.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-d080992b",
+          "target": "## Risks & Mitigations",
+          "claim": "Every mitigation names a component instead of an action, and this one is false on its face: Twilio is throttled at 1/sec per number, and the number of numbers is unbounded, so the rate limiter puts no ceiling on SMS spend.",
+          "severity": "minor",
+          "category": "correctness"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "sre",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "sre-09befa0d",
+          "target": "## Success Criteria",
+          "claim": "The plan commits to zero duplicates while running two active-active regions with asynchronously replicated Redis and a dedup key that lives in whichever region's Redis saw it first; a MirrorMaker'd event consumed in both regions passes SET NX in both and the user gets two SMS. Independently of that, SES and Twilio expose no idempotency key, so a crash between the provider send and the manual offset commit is a duplicate by construction. The criterion is unmeetable as written and the on-call will be paged against it.",
+          "severity": "blocker",
+          "category": "correctness"
+        },
+        {
+          "id": "sre-27b7eff7",
+          "target": "### Task 5: Observability Stack",
+          "claim": "At the 10,000/s target a 1000-message DLQ is 100 milliseconds of traffic, so a single bad Handlebars template poisons one notification type and pages within seconds of every template push; meanwhile 999 stuck password-reset alerts never page at all because the alert is on depth, not age. There is also no runbook for the replay: a DLQ message replayed inside 24h is silently dropped by SET NX, and one replayed after 24h is double-sent.",
+          "severity": "major",
+          "category": "observability"
+        },
+        {
+          "id": "sre-b7fdfd60",
+          "target": "### Task 4: User Preferences & Quiet Hours",
+          "claim": "The fallback chain turns an FCM outage into SMS demand: five consecutive FCM failures open the breaker and every push for the next 60 seconds becomes an SMS candidate. At the plan's own 10,000/s target that is 600,000 fallback candidates per breaker-open window. Either the Twilio 1/sec-per-number limit holds and security alerts queue behind a 1/sec drain for hours, or the fleet has enough sending numbers and the bill is open-ended. The mitigation names no daily SMS cap, no per-user SMS cap, and no kill switch.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-e2c4b54e",
+          "target": "## Security",
+          "claim": "Fetching credentials once at startup contradicts the risk table's claim that Vault rotation is handled automatically. Rotating the Twilio auth token makes every SMS return 401 until pods restart; five 401s open the breaker, the half-open probe 60 seconds later fails again, and SMS stays at 0% until a human restarts the fleet. That restart is the runbook, and nobody has written it. Separately, a pod that cannot reach Vault at boot cannot start, so a deploy or HPA scale-out during a Vault incident takes the service toward zero ready pods.",
+          "severity": "major",
+          "category": "credential-rotation"
+        },
+        {
+          "id": "sre-8060685d",
+          "target": "## Architecture",
+          "claim": "Redis carries dedup, channel rate limits, the template cache, and the preferences cache, and the plan never says whether the consumer fails open or closed when Redis is unreachable. Fail open: no dedup (the zero-duplicate criterion is gone), no SES rate limit so SES throttles at 14/sec, the SES breaker opens, and the fallback chain pushes the load into SMS. Fail closed: every consumer blocks, lag grows, and the 'auto-scaling is configured' mitigation scales pods that all block on the same dead Redis.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-e77ad1dc",
+          "target": "## Risks & Mitigations",
+          "claim": "Consumer parallelism is capped by the topic's partition count, which the plan never states; autoscaling consumers past that number adds idle pods and changes nothing about lag. Keying on user_id also means one tenant's billing batch lands on one partition and sits at the head of the line for every other user on it. The mitigation is a sentence in quotes, not a scaling model.",
+          "severity": "major",
+          "category": "capacity"
+        },
+        {
+          "id": "sre-26320076",
+          "target": "## Success Criteria",
+          "claim": "A 99.95% success rate across all channels counts recipient hard bounces and dead phone numbers as our failures; on any real user list those alone exceed 0.05% and burn the whole error budget on day one, so the SLO alert is permanently red and gets muted. The p99 email latency target is unmeasurable as written because quiet hours hold messages for hours by design.",
+          "severity": "major",
+          "category": "slo-definition"
+        },
+        {
+          "id": "sre-6dd687e3",
+          "target": "## Timeline",
+          "claim": "There is no deployment strategy or rollback plan anywhere in the document. With manual offset commit, a rolling deploy or a rollback triggers a consumer rebalance and every uncommitted in-flight batch is redelivered, which under a before-send SET NX means dropped alerts and under an after-send SET NX means duplicates. The Week 4 cutover to two active-active regions has no described way to turn the second region off if MirrorMaker or logical replication misbehaves, and load testing comes a week after the topology doubles.",
+          "severity": "major",
+          "category": "rollback"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "product-manager",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "product-manager-8acd2ad5",
+          "target": "## Context",
+          "claim": "The only motivation in the plan is an engineering symptom with no stakeholder, ticket, incident, or number attached: a p99 spike is something an on-call engineer noticed, not something a customer, support lead, or PM asked anyone to fix.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-7bb02bd2",
+          "target": "## Approach",
+          "claim": "Four delivery channels are four vendor contracts and four cost lines, yet the context lists only account events (password, billing, security) and no stakeholder is named as having asked for SMS, push, or Slack delivery of any of them.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-ab5f6493",
+          "target": "### Task 2: Template Engine",
+          "claim": "A/B testing with significance tracking is a growth-marketing capability bolted onto transactional security alerts, and nothing in the plan names the marketing, growth, or lifecycle team that would run an experiment on a password-change email.",
+          "severity": "major",
+          "category": "scope"
+        },
+        {
+          "id": "product-manager-13e96b56",
+          "target": "### Task 2: Template Engine",
+          "claim": "'Legacy templates' admits there is an existing notification path with template owners; those owners are the existing-workflow users who will notice this change without having asked for it, and the plan neither names them nor budgets their migration or sign-off.",
+          "severity": "major",
+          "category": "existing-workflow"
+        },
+        {
+          "id": "product-manager-a097e802",
+          "target": "### Task 4: User Preferences & Quiet Hours",
+          "claim": "Suppressing notifications during quiet hours and deciding which alerts override the suppression is a product and security policy call, and the plan hands the definition of 'security-critical' to engineering with no named product, security, or legal owner.",
+          "severity": "minor",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-918741a2",
+          "target": "### Task 6: Multi-Region Active-Active Deployment",
+          "claim": "A full week of active-active deployment into eu-west-1 implies an EU customer, a data-residency contract, or an availability SLA, and the plan names none of the three.",
+          "severity": "major",
+          "category": "scope"
+        },
+        {
+          "id": "product-manager-7bb1ab9e",
+          "target": "## Success Criteria",
+          "claim": "The success criteria never measure the one problem the context stated: no criterion tracks API request p99 latency, while the throughput and availability figures arrive with no forecast, SLA, or owner behind them.",
+          "severity": "major",
+          "category": "business-alignment"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "devils-advocate",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "devils-advocate-358d6115",
+          "target": "## Context",
+          "claim": "The only problem the artifact states is a p99 latency spike from synchronous sends; every section after it assumes the fix to that spike is a four-channel notification platform with a template A/B framework and active-active regions, and nothing between the Context and the Approach defends that leap over the smaller fix the problem statement actually implies (move the send off the request path).",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-7d716681",
+          "target": "## Success Criteria",
+          "claim": "The throughput target is the premise that licenses Kafka, Redis Cluster, MirrorMaker and two regions, and it has no named source; the event classes the Context lists (password changes, billing updates, security alerts) are per-user account events, and the artifact never reconciles those with a sustained 10,000 events per second.",
+          "severity": "major",
+          "category": "unsourced-number"
+        },
+        {
+          "id": "devils-advocate-5c3104c9",
+          "target": "## Success Criteria",
+          "claim": "The plan treats dedup-before-processing (Redis SET NX on event_id, manual offset commit) as equivalent to zero duplicate deliveries, but the delivery is a non-idempotent call to SES, Twilio or FCM; a crash between the external send and the Redis write or offset commit re-delivers, so the criterion as written is unreachable by the mechanism in Task 1 and the artifact never says which side of that gap it accepts.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-28950d81",
+          "target": "## Risks & Mitigations",
+          "claim": "The mitigation contradicts the Security section: credentials are fetched from Vault once at startup, so there is no path by which Vault rotating a secret reaches a running consumer mid-delivery. The risk is named and then declared solved by a property the plan does not build.",
+          "severity": "major",
+          "category": "circular-mitigation"
+        },
+        {
+          "id": "devils-advocate-814f7412",
+          "target": "## Risks & Mitigations",
+          "claim": "The mitigation is the risk restated: eventual consistency is what makes cross-region data consistency a risk in the first place. The row also leaves the dedup store out entirely, and a SET NX that is only replicated asynchronously to the other region cannot be atomic across regions, which feeds directly into the zero-duplicates criterion.",
+          "severity": "major",
+          "category": "circular-mitigation"
+        },
+        {
+          "id": "devils-advocate-325ed982",
+          "target": "### Task 6: Multi-Region Active-Active Deployment",
+          "claim": "Active-active across two regions is presented as a task, never as a requirement; the Context names no availability target, no data-residency constraint and no regional user base, and the Timeline assumes the whole thing (MirrorMaker, logical replication with conflict resolution, Redis Enterprise replication) is one week of work. The premise that this service needs to survive a regional outage at all is undefended.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-e20ff78e",
+          "target": "## Risks & Mitigations",
+          "claim": "The circuit breaker the plan defines lives in Task 3 and trips on consecutive delivery-channel failures; a template rendering failure is a deterministic error from a bad template or missing data, and a breaker on the channel does nothing for it except eventually stop sending everything through that channel. The mitigation names a mechanism scoped to a different component.",
+          "severity": "minor",
+          "category": "circular-mitigation"
+        },
+        {
+          "id": "devils-advocate-e3bb52c6",
+          "target": "## Risks & Mitigations",
+          "claim": "A rate limit is a throughput ceiling, not a budget; at the limit in Task 3 (1/sec per number) one sending number alone can emit 86,400 SMS per day, and the plan sets no cap on the number of numbers. The mitigation assumes rate equals cost when the artifact never states a spend limit anywhere.",
+          "severity": "minor",
+          "category": "circular-mitigation"
+        },
+        {
+          "id": "devils-advocate-88e7c775",
+          "target": "## Risks & Mitigations",
+          "claim": "Consumer auto-scaling in a Kafka consumer group is capped at the partition count of notifications.v1, and the artifact never states that count; with user_id as the partition key, a hot user pins to one partition no matter how many consumers exist. The mitigation assumes scaling is unbounded where the design bounds it.",
+          "severity": "minor",
+          "category": "circular-mitigation"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "security-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "security-reviewer-3db0ffa5",
+          "target": "INPUT.md:77",
+          "claim": "Handlebars strict mode does not prevent template injection; it throws on lookups of undefined properties. The plan's only named control for template injection is therefore the wrong control, and the surface it is supposed to cover is large: a Template preview API that accepts caller-supplied data, a Liquid fallback parser that has no strict mode at all, and custom helpers reachable from any template that enters either engine. The template API is also fronted by Route53 latency-based routing, which puts it on public DNS. An attacker who reaches the preview API with a body that fails Handlebars parsing lands in the Liquid fallback with no stated restriction on tags or filters.",
+          "severity": "blocker",
+          "category": "template-injection"
+        },
+        {
+          "id": "security-reviewer-55a2976a",
+          "target": "INPUT.md:14",
+          "claim": "Nothing in the plan authenticates or authorizes a producer to the notifications.v1 topic, and nothing binds a producer to the user_ids or event types it may emit. TLS 1.3 is transport encryption, not producer authorization. Any principal with write on the topic (every API server, any compromised service in the same Kafka ACL scope) can emit a password-change or security-alert notification to any user from the platform's legitimate sender identity, which is the exact channel users are told to trust. The do-not-disturb override compounds this: if security-critical is a field the producer sets, the same forged event also bypasses quiet hours and channel preferences.",
+          "severity": "major",
+          "category": "missing-authz"
+        },
+        {
+          "id": "security-reviewer-54561706",
+          "target": "INPUT.md:27",
+          "claim": "SET NX on a producer-chosen event_id means first writer wins for 24 hours. An attacker who can enqueue an event (see the topic-authz finding) and predict or replay a legitimate event_id publishes a throwaway event first; the real password-changed or new-login alert then hits the dedup key and is silently dropped. The dedup mechanism becomes a denial-of-notification primitive aimed precisely at the alerts this service exists to deliver.",
+          "severity": "major",
+          "category": "dedup-poisoning"
+        },
+        {
+          "id": "security-reviewer-08e92d58",
+          "target": "INPUT.md:86",
+          "claim": "The SMS cost mitigation cites a rate limit that does not bound the attack. `Twilio: 1/sec per number` is a per-sending-number provider limit; it is not a per-recipient or per-producer limit. One sending number at 1/sec delivers 86,400 billable SMS per day, all of which can target a single victim phone number (SMS bombing) or be spread across premium-rate destinations. The rate limit caps burst, not spend, and caps nothing per attacker.",
+          "severity": "major",
+          "category": "abuse-cost"
+        },
+        {
+          "id": "security-reviewer-ba365301",
+          "target": "INPUT.md:9",
+          "claim": "The plan names a Slack webhook delivery channel but never names where the webhook URL comes from. If it is a per-user or per-tenant preference, the delivery worker will POST to an attacker-supplied URL from inside the VPC, with network reach to Redis, PostgreSQL, the IMDS endpoint, and the Vault listener the same process authenticates to with an AppRole. That is SSRF from a process holding channel credentials.",
+          "severity": "major",
+          "category": "ssrf"
+        },
+        {
+          "id": "security-reviewer-5c35b307",
+          "target": "INPUT.md:76",
+          "claim": "The PostgreSQL encryption claim covers one of at least five stores the recipient PII and rendered content pass through. The same email addresses, phone numbers, and message bodies sit in plaintext in the Kafka topic (and are copied cross-region by MirrorMaker 2, US<->EU), in the 5-minute Redis preferences cache (replicated by Redis Enterprise), in the DLQ for poison messages, and in OpenTelemetry traces that span the `full delivery lifecycle`. Trace storage has a wider reader population than the PostgreSQL role, so the trace path is the one that leaks first.",
+          "severity": "major",
+          "category": "pii-exposure"
+        },
+        {
+          "id": "security-reviewer-2e35991c",
+          "target": "INPUT.md:74",
+          "claim": "Credentials are fetched once at startup and the risk table says rotation is automatic; those two statements contradict each other. Vault only rotates dynamic secrets it issues; Twilio, FCM, and Slack webhook credentials are static API keys in KV that Vault cannot rotate, and a value read at startup stays in process memory until the pod restarts. The plan also never says how the AppRole SecretID reaches the pod; if it is an env var in the pod spec, anyone with read on the Deployment holds the key to every channel credential.",
+          "severity": "major",
+          "category": "secret-handling"
+        },
+        {
+          "id": "security-reviewer-14523df4",
+          "target": "INPUT.md:33",
+          "claim": "Whoever can write to the template bucket controls the content of every password-change and security-alert message the platform sends, and the preview API and A/B framework both imply write paths into that bucket. S3 versioning gives rollback after the phish has gone out; it is not an authorization control. The plan names no writer principal and no review step between an object PUT and cache invalidation pushing the new template to production rendering.",
+          "severity": "major",
+          "category": "supply-chain"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "dual-deploy-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "dual-deploy-reviewer-14f1071c",
+          "target": "## Security",
+          "claim": "Startup hard-depends on a Vault server reachable with an AppRole; a self-hosted KOTS install has no Vault, the plan names no alternative credential source, so the pod cannot come up in single-tenant mode.",
+          "severity": "blocker",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-9341710e",
+          "target": "## Approach",
+          "claim": "Email is the one channel with a success-criteria SLO and its only implementation is SES, which needs an AWS account and IAM credentials; a self-hosted (and any air-gapped) customer has no email delivery path at all, and SMS/push via Twilio/FCM are unreachable from an air-gapped cluster.",
+          "severity": "major",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-c73b057d",
+          "target": "### Task 2: Template Engine",
+          "claim": "Cache invalidation rides on S3 event notifications, an AWS control-plane feature; on the MinIO or customer object store a KOTS install gets, no event fires, the Redis compile cache never invalidates, and a template edit does nothing until someone restarts the pod.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-ac67b87e",
+          "target": "## Architecture",
+          "claim": "Kafka is the sole ingress and one of five stateful dependencies (Kafka, PostgreSQL, Redis, S3, Vault) the plan names without deciding bundled-vs-external for the self-hosted install; there is no Helm value for a customer-provided broker endpoint and no bundled broker, so a single-tenant install has nothing to consume from.",
+          "severity": "major",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-4c4abced",
+          "target": "### Task 6: Multi-Region Active-Active Deployment",
+          "claim": "Task 6 is SaaS-only by construction — Route53, MirrorMaker 2, and Redis Enterprise cross-region replication have no meaning in a one-cluster single-tenant install — yet the plan never labels it as such, so every region/replication value it introduces becomes a KOTS field the self-hosted build must silently ignore.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-28ae3be4",
+          "target": "### Task 1: Kafka Consumer with Exactly-Once Processing",
+          "claim": "There is no tenant or org identifier anywhere in this plan; in the multi-tenant SaaS cluster one Redis and one `notifications.v1` topic serve every tenant, so an `event_id` that is only unique within a tenant collides across tenants and the second tenant's notification is silently dropped as a duplicate.",
+          "severity": "major",
+          "category": "multi-tenant-isolation"
+        },
+        {
+          "id": "dual-deploy-reviewer-53231dae",
+          "target": "### Task 5: Observability Stack",
+          "claim": "The DLQ alert routes to our PagerDuty and the dashboards live in our Grafana; a self-hosted customer's DLQ backs up past 1000 and either pages us about a cluster we cannot reach or pages nobody.",
+          "severity": "minor",
+          "category": "dual-deploy"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "finops-auditor",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "finops-auditor-d5cb4107",
+          "target": "INPUT.md:86",
+          "claim": "The SMS cost risk is dismissed with a rate limit that is per-number, not per-dollar: Twilio is capped at 1/sec per number and the plan never says how many numbers are in the pool, so the ceiling is (numbers x 86,400 x ~$0.0083 list price) per day and it scales linearly every time someone adds a number to fix throughput. With the fallback chain ending in SMS, an FCM outage turns push volume into Twilio volume; a 100-number pool running flat out is 8.64M segments/day, roughly $71,700/day or $2.15M/month, and nothing in this plan stops it.",
+          "severity": "blocker",
+          "category": "cost-unbounded-external-api"
+        },
+        {
+          "id": "finops-auditor-43dc6519",
+          "target": "INPUT.md:83",
+          "claim": "\"Auto-scaling is configured\" names no instance type, no maxReplicas, and no per-pod throughput, so the consumer tier has no computable upper bound. Worse, the trigger is consumer lag, and lag is exactly what a circuit-open Twilio or SES produces; the autoscaler will add pods that sit behind an open breaker doing nothing. 100 pods on m5.large-class capacity at $0.096/hr is about $7,000/month of compute that cannot deliver a single message while the breaker is open.",
+          "severity": "major",
+          "category": "cost-autoscale-cap"
+        },
+        {
+          "id": "finops-auditor-05ba1615",
+          "target": "INPUT.md:27",
+          "claim": "At the plan's own 10,000/s, a 24h dedup TTL holds 864M keys in Redis at any moment. At roughly 100 bytes per key plus overhead that is ~86 GB of hot memory just for dedup, before the template cache and the preference cache share the same cluster. That is a memory-optimized node in the r7g.4xlarge class (~$1,140/month on-demand) per shard-replica, and Task 6 then doubles it into eu-west-1 on Redis Enterprise, which is priced per shard with a minimum commit the plan never quotes. Call it $4,500/month before the Enterprise licence for a set whose only job is remembering event_ids.",
+          "severity": "major",
+          "category": "cost-storage-sizing"
+        },
+        {
+          "id": "finops-auditor-26c0b395",
+          "target": "INPUT.md:48",
+          "claim": "One delivery receipt per notification at 10,000/s is 864M rows/day with no retention period named. At ~200 bytes per row with indexes that is ~170 GB/day, ~5.2 TB/month of new RDS storage. On gp3 at $0.115/GB-month the storage line is ~$600 in month 1 and ~$7,200/month by month 12, still growing, and the 64 TB gp3 volume ceiling arrives in about a year. Task 6 then ships every byte across regions via logical replication, so the figure is doubled.",
+          "severity": "major",
+          "category": "cost-storage-growth"
+        },
+        {
+          "id": "finops-auditor-a5e854da",
+          "target": "INPUT.md:59",
+          "claim": "Full-lifecycle tracing at 10,000/s with no sampling rate stated is roughly 10,000 traces/s x ~5 spans x ~500 bytes = 25 MB/s, about 65 TB/month of trace ingest. At a $0.50/GB ingest price (Grafana Cloud list) that is ~$32,000/month; on Datadog APM the indexed-span pricing is higher. The observability line is bigger than the compute line and the plan does not mention it.",
+          "severity": "major",
+          "category": "cost-observability"
+        },
+        {
+          "id": "finops-auditor-b2e984a4",
+          "target": "INPUT.md:64",
+          "claim": "Task 6 buys a second full copy of Kafka, PostgreSQL, and Redis plus three cross-region replication streams for a service whose Context names no EU users, no residency requirement, and a 30-second email SLO. MirrorMaker alone at 10,000/s x ~2 KB is ~52 TB/month of inter-region transfer at $0.02/GB, about $1,040/month, and that is the cheapest line: the expensive one is the duplicated stateful footprint and the Redis Enterprise Active-Active licence, neither of which has a number anywhere in the plan.",
+          "severity": "major",
+          "category": "cost-multi-region"
+        },
+        {
+          "id": "finops-auditor-f8e99464",
+          "target": "INPUT.md:45",
+          "claim": "The plan rate-limits SES at 14/sec, which is the default production sending quota for a fresh account, while the success criteria demand 10,000/sec sustained. Those two numbers are 714x apart. At 14/s the SES line is ~1.2M emails/day, about $121/day at $0.10 per 1,000; at 10,000/s all-email it is 864M/day, about $86,400/day or $2.6M/month. Without a per-channel volume split there is no way to say which of those is the bill.",
+          "severity": "major",
+          "category": "cost-capacity-mismatch"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "air-gap-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "air-gap-reviewer-5494efdb",
+          "target": "INPUT.md:9",
+          "claim": "Every delivery channel terminates at a public-internet endpoint (api.twilio.com, fcm.googleapis.com, hooks.slack.com, the regional SES API), so in a single-tenant customer cluster behind a deny-all egress firewall the fallback chain push → email → SMS exhausts three blocked endpoints in order, each channel's circuit breaker opens after 5 failures and never closes, and a password-change alert is silently undeliverable while the success criterion still reads 99.95%.",
+          "severity": "blocker",
+          "category": "air-gap"
+        },
+        {
+          "id": "air-gap-reviewer-53a40ea0",
+          "target": "INPUT.md:62",
+          "claim": "The only alert on DLQ depth is a POST to events.pagerduty.com; behind the customer's egress firewall that POST is dropped, so the DLQ that fills fastest in an air-gapped cluster (every channel blocked, every message dead-lettered after 3 retries) is also the one nobody gets paged for.",
+          "severity": "major",
+          "category": "phone-home"
+        },
+        {
+          "id": "air-gap-reviewer-3bede388",
+          "target": "INPUT.md:33-34",
+          "claim": "Template fetch and cache invalidation both terminate at AWS (a GetObject against s3.<region>.amazonaws.com and an S3 event notification for invalidation), so a customer running MinIO or no object store at all gets a render path that fails on the first template load and a compilation cache that can never invalidate, with no endpoint override and no in-image template source named anywhere in the plan.",
+          "severity": "major",
+          "category": "egress"
+        },
+        {
+          "id": "air-gap-reviewer-1332bec9",
+          "target": "INPUT.md:36",
+          "claim": "The plan pulls at least four third-party runtime libraries (Handlebars, a Liquid parser, a Markdown-to-HTML converter, the OpenTelemetry SDK) and names no image reference, no registry, and no lockfile, so the first self-hosted build resolves them from registry.npmjs.org, which does not resolve behind the customer's firewall.",
+          "severity": "minor",
+          "category": "unpinned-dependency"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "competing-team-lead",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "competing-team-lead-fd05e61e",
+          "target": "## Architecture",
+          "claim": "Creating the `notifications.v1` topic turns every API server handler that sends a notification inline today into a Kafka producer bound to an unpublished event schema -- the password-change handler, the billing-update handler, and the security-alert handler each have to emit `event_id` (Task 1 dedup), `user_id` (Task 1 partition key), a locale (Task 2 i18n), and a security-critical flag (Task 4 DND override) for this service to work, and not one of those fields, call sites, or owning teams appears in the plan or the five-week timeline.",
+          "severity": "blocker",
+          "category": "contract-addition"
+        },
+        {
+          "id": "competing-team-lead-19918361",
+          "target": "### Task 1: Kafka Consumer with Exactly-Once Processing",
+          "claim": "Dedup on `event_id` only yields zero duplicates if the producer reuses the same `event_id` across its own publish retries -- an API handler that mints a fresh id on retry (the default for a fire-and-forget client) walks straight past `SET NX`, so the billing-update path sends two billing emails and the exactly-once success criterion now rests on a producer contract nobody has written down.",
+          "severity": "major",
+          "category": "contract-semantics"
+        },
+        {
+          "id": "competing-team-lead-e43a801d",
+          "target": "### Task 6: Multi-Region Active-Active Deployment",
+          "claim": "Active-active consumers on a MirrorMaker-replicated topic both see every event, and the dedup key lives in a Redis that replicates asynchronously between regions -- the two consumers race `SET NX`, both win, and every producer promised zero duplicates gets two deliveries; the Twilio sending number is also shared by both regions, so two independent 1/sec limiters push 2/sec at one number and Twilio 429s the security-alert SMS path.",
+          "severity": "major",
+          "category": "region-duplication"
+        },
+        {
+          "id": "competing-team-lead-e100f7a8",
+          "target": "### Task 4: User Preferences & Quiet Hours",
+          "claim": "Preferences live in this service's PostgreSQL but nothing in the plan writes them -- the account settings surface on the API servers is where a user sets quiet hours and channel choice, and the plan leaves it either writing directly into tables owned by the notification service (schema coupling to a database it does not own) or with nowhere to write at all.",
+          "severity": "major",
+          "category": "missing-write-path"
+        },
+        {
+          "id": "competing-team-lead-57172381",
+          "target": "### Task 2: Template Engine",
+          "claim": "The plan ships a template preview API and fronts a template API with Route53 latency routing without naming a single caller or saying who may write templates into the versioned S3 bucket -- whoever gets bucket write fires the S3 event, drops the Redis compile cache, and cascade-invalidates the dependency graph in production, with no promotion step between an edit and the next password-reset email.",
+          "severity": "major",
+          "category": "unnamed-caller"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    }
+  ],
+  "findings_kept": 61,
+  "findings_dropped": 0,
+  "budget_usage": null,
+  "classification_warning": null,
+  "plugin_version": "1.9.0",
+  "budget": {
+    "cap_usd": 0.5,
+    "per_persona_estimate_usd": 0.08,
+    "max_spawnable_bench": 6,
+    "spawned_bench_count": 5,
+    "skipped_personas": [],
+    "actual_cost_usd": null,
+    "over_budget": false,
+    "errors": [],
+    "always_invoked": []
+  },
+  "personas_skipped": [],
+  "classifier": {
+    "version": 1,
+    "deterministic_match_count": 0,
+    "needs_haiku": true,
+    "triggered_personas": [],
+    "trigger_reasons": {},
+    "haiku_result": {
+      "artifact_type": "plan",
+      "suggested_personas": [
+        "air-gap-reviewer",
+        "competing-team-lead",
+        "dual-deploy-reviewer",
+        "finops-auditor",
+        "security-reviewer"
+      ],
+      "reasoning": "air-gap: external delivery channels + Redis Enterprise, no offline fallback; competing-team-lead: shared Kafka topic/PG/Vault + template API contract; dual-deploy: AWS managed services without self-hosted path; finops: multi-region + SMS cost; security: Vault AppRole, TLS, PII encryption, Handlebars injection"
+    }
+  },
+  "triggered_personas": [
+    "air-gap-reviewer",
+    "competing-team-lead",
+    "dual-deploy-reviewer",
+    "finops-auditor",
+    "security-reviewer"
+  ],
+  "trigger_reasons": {
+    "air-gap-reviewer": [
+      "haiku_fallback"
+    ],
+    "competing-team-lead": [
+      "haiku_fallback"
+    ],
+    "dual-deploy-reviewer": [
+      "haiku_fallback"
+    ],
+    "finops-auditor": [
+      "haiku_fallback"
+    ],
+    "security-reviewer": [
+      "haiku_fallback"
+    ]
+  },
+  "validation": [
+    {
+      "persona": "staff-engineer",
+      "findings_kept": 6,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "sre",
+      "findings_kept": 8,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "product-manager",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "devils-advocate",
+      "findings_kept": 9,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "security-reviewer",
+      "findings_kept": 8,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "dual-deploy-reviewer",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "finops-auditor",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "air-gap-reviewer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "competing-team-lead",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    }
+  ],
+  "cache_summary": {
+    "total_input_tokens": 0,
+    "total_cache_creation_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "overall_hit_ratio": 0,
+    "personas_count": 9,
+    "observable_reduction_pct": 0,
+    "measurement_available": false,
+    "note": "Agent() response usage metadata not surfaced by Claude Code harness in this environment; cache_stats populated with nulls. See 06-CACHE-SPIKE-MEMO.md."
+  },
+  "suppressed_findings": [],
+  "synthesis": {
+    "ran": true,
+    "chair_persona": "council-chair",
+    "duration_ms": null,
+    "contradiction_count": 7,
+    "blocker_candidate_count": 15,
+    "top3_count": 1,
+    "also_raised_count": 39,
+    "missing_personas": [],
+    "validation": {
+      "passed": true,
+      "errors": []
+    }
+  }
+}

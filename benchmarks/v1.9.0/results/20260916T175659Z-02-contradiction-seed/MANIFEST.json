@@ -1,0 +1,411 @@
+{
+  "artifact_path": "benchmarks/corpus/02-contradiction-seed.md",
+  "detected_type": "plan",
+  "run_dir": ".council/20260916T175659Z-02-contradiction-seed",
+  "started_at": "2026-09-16T17:56:59Z",
+  "sha256": "304ef5895a8a1f04329f98f9c0627e1764401b7fa9812d77fb7f6a5ce6a3af88",
+  "nonce": "259938e9",
+  "bytes": 1559,
+  "personas_run": [
+    {
+      "name": "staff-engineer",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "staff-engineer-758a1994",
+          "target": "## Proposal",
+          "claim": "The limiter does not fix the problem in Context: the CI fleet and the demo client are the same tenant, so a bucket keyed by tenant id turns the demo's 502 into a 429 and the demo still stalls on a rate limit.",
+          "severity": "blocker",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-d3fdeee3",
+          "target": "## Proposal",
+          "claim": "The bucket numbers have no source; the plan never states the burst that broke the dry-run, so 600 req/min may sit below the soft quota that already produced 502s.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "staff-engineer-40a91c6b",
+          "target": "## Approach",
+          "claim": "A 'one-off' that ships on by default to every tenant with no removal date is a product feature wearing a one-off's test budget.",
+          "severity": "major",
+          "category": "complexity"
+        },
+        {
+          "id": "staff-engineer-b8c60143",
+          "target": "## Risks",
+          "claim": "The Risks section names a May 14 deploy as the thing that kills the rehearsal, and the plan neither freezes deploys for the window nor states how long a revert through the release train takes.",
+          "severity": "major",
+          "category": "blast-radius"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "sre",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "sre-be619712",
+          "target": "## Proposal",
+          "claim": "The undo path for a limiter that misfires on May 7 is a code revert riding the next release train, because the plan removes every faster lever. If the 429 rate spikes at 9:05am on May 7, the on-call has nothing to flip; they open a revert PR, wait for CI, and redeploy, and the plan never states how long that takes. Every minute of that window is 429s for every tenant, not just Acme.",
+          "severity": "blocker",
+          "category": "rollback"
+        },
+        {
+          "id": "sre-e6a75f84",
+          "target": "## Proposal",
+          "claim": "The default is unflagged and global, so on May 7 every tenant above 10 req/s sustained (600/60) starts receiving 429s, and the plan carries no baseline of current per-tenant request rates to say how many tenants that is. Acme's own numbers are absent too: the Context says their CI fleet exceeds the soft quota, but never says by how much, so nobody can tell whether 100 req/s burst is above or below the burst that produced the 502s. At 100 req/s the bucket is empty after one second and 90 of every 100 subsequent requests are 429s.",
+          "severity": "blocker",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-0c668310",
+          "target": "## Proposal",
+          "claim": "The stated goal is to stop Acme's CI bursts from producing 502s during the demo. A hard per-tenant limiter turns those bursts into 429s on the same tenant id, and the demo presenter shares that bucket with the CI fleet. The customer notices the same way they noticed before, just with a different status code, and the demo script still cannot include a wait step. Nothing in the plan separates CI-fleet traffic from demo traffic inside the Acme tenant.",
+          "severity": "major",
+          "category": "correctness"
+        },
+        {
+          "id": "sre-c7a71095",
+          "target": "## Proposal",
+          "claim": "Placing the limiter first after auth means a thrown exception inside `limiter.ts` (bad tenant id, map growth, a NaN in the refill math) fails every authenticated request for every tenant. The plan does not say whether the middleware fails open or closed, and the unit tests cover bucket arithmetic, not the wrapping behaviour.",
+          "severity": "major",
+          "category": "blast-radius"
+        },
+        {
+          "id": "sre-38a18709",
+          "target": "## Risks",
+          "claim": "The Risks section names the 3am scenario (a bad deploy in the demo week) and then proposes nothing against it. In-memory buckets also mean the effective limit is replica-count times 100 req/s and varies with how the load balancer spreads a burst, so the same CI fleet passes one minute and trips the next. That non-determinism is the incident nobody can reproduce.",
+          "severity": "major",
+          "category": "rollback"
+        },
+        {
+          "id": "sre-ec92e491",
+          "target": "## Approach",
+          "claim": "Not one metric, alert, dashboard, runbook, or pager rotation is named. On May 7 the first signal that the limiter is misbehaving will be a customer ticket or the Acme onboarding team on Slack. The plan also skips the integration test for the exact failure mode it identified in Risks, and the only gate is unit tests on the arithmetic.",
+          "severity": "major",
+          "category": "observability"
+        },
+        {
+          "id": "sre-f7a6fc92",
+          "target": "## Approach",
+          "claim": "'Regular CI gate' is the only deploy control, and a one-off feature that ships to every tenant unflagged is not a one-off in production. The setup cost being avoided here is the cost of finding out on May 14 instead of May 6.",
+          "severity": "minor",
+          "category": "testing"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "product-manager",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "product-manager-d25fae9e",
+          "target": "## Proposal",
+          "claim": "The one named stakeholder commitment in this plan is Acme's May 15 demo, and the plan's own Risks section says the chosen deploy shape can take that demo's rehearsal down. Shipping with no flag and no kill switch means the only way to undo a bad limiter after May 7 is another release-train deploy, which is the exact event the Risks section names as the failure. The design chosen to protect the named customer is the design that puts the named customer's commitment at risk, and nobody in the plan owns that tradeoff.",
+          "severity": "blocker",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-22b46c29",
+          "target": "## Proposal",
+          "claim": "The limiter is keyed by tenant id with one default bucket, so every tenant other than Acme gets hard 429s on May 7 without having asked for anything. The only sign-off cited is 'the customer team', which is either Acme (who cannot consent on behalf of other tenants) or our own CS team (unnamed, no ticket). Neither is a stakeholder for the existing tenants whose CI fleets burst above 100 req/sec today and currently get served.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-21a63416",
+          "target": "## Context",
+          "claim": "The customer signal is 502s when Acme's CI fleet exceeds the soft quota. The proposal answers with a 429 plus Retry-After, which is a 'wait for the rate-limit to reset' step by another name unless Acme's actual burst fits inside 100 req/sec and 600 req/min. The plan cites no measurement of Acme's dry-run traffic, so the thresholds are engineering picks wearing a customer label, and nothing here shows Acme asked for a limiter rather than headroom.",
+          "severity": "major",
+          "category": "business-alignment"
+        },
+        {
+          "id": "product-manager-63ba4d83",
+          "target": "## Approach",
+          "claim": "Calling a permanent, unflagged, all-tenant middleware a 'one-off feature' is how the deploy-reset test got waived. The feature is one-off for Acme's demo; it is a standing product behaviour for every other paying tenant from May 7 onward, and no owner is named for it after May 15.",
+          "severity": "minor",
+          "category": "business-alignment"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "devils-advocate",
+      "trigger_reason": "core:always-on",
+      "findings": [
+        {
+          "id": "devils-advocate-e3123b9d",
+          "target": "## Context",
+          "claim": "The plan's load-bearing premise is that replacing a 502 with a 429 solves the demo blocker, but the Context sentence defines the blocker as any step where the demo waits on a limit to reset, and the Proposal's own exceed-path is `return 429 with Retry-After` — a wait-for-reset step with a different status code. The artifact never defends why the demo tolerates a 429 when it cannot tolerate a 502, nor why the fix is a new limiter rather than raising Acme's soft quota, isolating the demo tenant from their CI fleet, or fixing whatever turns a soft-quota breach into a 502 in the first place.",
+          "severity": "blocker",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-b133466e",
+          "target": "## Proposal",
+          "claim": "The bucket numbers are presented as defaults with no source, and the plan never states where they sit relative to the existing per-tenant soft quota that already produces the 502s. If 600 req/min is below the soft-quota threshold, the limiter fires before the 502 would have and the demo fails earlier than it does today; if it is above, the 502 still happens first and the limiter never engages. Every downstream implementation detail is calibrated to a number with no stated relationship to the problem it is meant to prevent.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-5935bfd1",
+          "target": "## Proposal",
+          "claim": "The plan cites a single customer's sign-off as authority for shipping default-on, but the limiter is keyed by tenant id with one default bucket, so every tenant on the platform inherits Acme's limit on the May 7 train. Acme's approval speaks for Acme's tenant; the artifact treats it as approval for the fleet.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-efaa978a",
+          "target": "## Proposal",
+          "claim": "The one-week buffer is the plan's only protection against the no-kill-switch decision, and the plan's own Risks section falsifies it by imagining a deploy at 9am PT on May 14 — inside the buffer. The buffer premise assumes nothing else ships between May 8 and May 15; the artifact does not say the release train is frozen, and the Risks paragraph assumes it is not.",
+          "severity": "major",
+          "category": "unexamined-framing"
+        },
+        {
+          "id": "devils-advocate-b97776fa",
+          "target": "## Approach",
+          "claim": "The integration test is waived on the premise that this is a one-off feature, but the same artifact ships it unflagged, default-on for every tenant, on the main release train, with no removal date. A feature with no off switch and no sunset is permanent infrastructure; the 'one-off' label is doing the work of justifying the test gap without being true anywhere else in the plan.",
+          "severity": "minor",
+          "category": "unexamined-framing"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "dual-deploy-reviewer",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "dual-deploy-reviewer-f7f1774f",
+          "target": "INPUT.md:29",
+          "claim": "The bucket sizes are literals in `src/quota/limiter.ts` with no Helm value and no KOTS config item behind them. In a single-tenant KOTS install the entire customer deployment is one tenant id, so 600 req/min becomes the ceiling for the whole install, and the customer's own CI fleet (the exact traffic shape this plan exists to absorb) gets 429s with no operator knob to raise it. Their only path to a different number is a new vendor release plus a scheduled upgrade. Combined with line 32's `No kill switch`, a self-hosted operator cannot turn it off either.",
+          "severity": "blocker",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-e00127dd",
+          "target": "INPUT.md:27",
+          "claim": "Per-process state means the real limit is bucket x replica count, and the two modes run different replica counts. The SaaS API sits behind a load balancer at N replicas, so Acme's effective ceiling is N x 600/min and drifts with the LB's distribution; a KOTS install at one replica gets exactly 600/min. The number written in this plan is the number neither mode will actually enforce, and the SaaS demo protection is weaker than the plan claims on the day it matters.",
+          "severity": "major",
+          "category": "dual-deploy"
+        },
+        {
+          "id": "dual-deploy-reviewer-1971ad07",
+          "target": "INPUT.md:33",
+          "claim": "The plan names only the SaaS release train and says nothing about the KOTS channel. If the KOTS release picks up the same `src/api/middleware.ts`, every self-hosted customer inherits an on-by-default limiter they never asked for and (per line 32) cannot disable. If it does not, the first middleware after auth diverges between the two builds and every later middleware defect has to be reproduced against two stacks. The `one-off` framing on line 44 hides that this ships permanently into every self-hosted install.",
+          "severity": "major",
+          "category": "saas-only-assumption"
+        },
+        {
+          "id": "dual-deploy-reviewer-4f0ad36e",
+          "target": "INPUT.md:28",
+          "claim": "The bucket is keyed by tenant id and wired immediately after auth, but the plan never says what auth populates as the tenant id in a single-tenant KOTS install where there is no tenancy layer. If it is undefined, every request lands in one `undefined`-keyed bucket, which enforces the limit by accident and logs 429s against a tenant named `undefined`.",
+          "severity": "minor",
+          "category": "saas-only-assumption"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    },
+    {
+      "name": "test-lead",
+      "trigger_reason": "signal:haiku_fallback",
+      "outcome": "failed_missing_draft"
+    },
+    {
+      "name": "competing-team-lead",
+      "trigger_reason": "signal:haiku_fallback",
+      "findings": [
+        {
+          "id": "competing-team-lead-b1a96812",
+          "target": "## Proposal (line 28)",
+          "claim": "Wiring the limiter as the first middleware after auth in `src/api/middleware.ts` puts a new 429 response on every endpoint for every tenant, but the only consumer that signed off is Acme Corp's onboarding team -- every other tenant's API client behind that middleware receives a status code it has never seen from us, on by default, with no kill switch, and the plan does not name one of them.",
+          "severity": "blocker",
+          "category": "contract-addition"
+        },
+        {
+          "id": "competing-team-lead-d5661a2f",
+          "target": "## Proposal (lines 29-30)",
+          "claim": "Acme Corp's internal CI fleet is the one consumer this ships for, and the plan replaces the 502 it sees today with a 429 without stating that the fleet's HTTP client retries on 429 -- a CI client that treats 502 as fatal treats 429 as fatal too, so the demo failure mode changes status code and nothing else.",
+          "severity": "blocker",
+          "category": "consumer-behavior-unverified"
+        },
+        {
+          "id": "competing-team-lead-33f3800e",
+          "target": "## Proposal (line 29)",
+          "claim": "A 100 req/sec burst against a 600 req/min sustained budget means a CI fleet that actually bursts at the ceiling drains the minute in 6 seconds and then receives 429s for the remaining 54 -- for Acme's demo that is a 54-second window of rejected calls, which is the exact 'wait for the rate-limit to reset' step the Context section says the script cannot contain.",
+          "severity": "major",
+          "category": "contract-arithmetic"
+        },
+        {
+          "id": "competing-team-lead-03ed0d37",
+          "target": "## Proposal (line 27)",
+          "claim": "An in-memory bucket keyed by tenant id is a per-replica limit, so the 600 req/min Acme's onboarding team signed off on is really 600 × (API replica count) and drifts on every scale event -- the plan never states the replica count, so the contract the customer approved is not the contract that ships.",
+          "severity": "major",
+          "category": "contract-drift"
+        },
+        {
+          "id": "competing-team-lead-0ed78704",
+          "target": "## Context (lines 13-15)",
+          "claim": "The 502s Acme's CI fleet hits today come from an existing per-tenant soft quota that this plan never names, never gives numbers for, and never positions relative to the new limiter -- if that soft quota trips below 600 req/min, Acme's fleet passes the new 429 gate and still receives the 502s the demo is trying to eliminate.",
+          "severity": "major",
+          "category": "contract-overlap"
+        }
+      ],
+      "outcome": "success",
+      "cache_stats": {
+        "input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_hit_ratio": null
+      }
+    }
+  ],
+  "findings_kept": 29,
+  "findings_dropped": 0,
+  "budget_usage": null,
+  "classification_warning": null,
+  "plugin_version": "1.9.0",
+  "classifier": {
+    "version": 1,
+    "deterministic_match_count": 0,
+    "needs_haiku": true,
+    "triggered_personas": [],
+    "trigger_reasons": {},
+    "haiku_result": {
+      "artifact_type": "plan",
+      "suggested_personas": [
+        "competing-team-lead",
+        "dual-deploy-reviewer",
+        "test-lead"
+      ],
+      "reasoning": "test-lead: plan skips integration tests for the deploy-reset risk; dual-deploy: hardcoded per-tenant limits, no config surface; competing-team-lead: unflagged 429 contract change with no cross-team coordination"
+    }
+  },
+  "triggered_personas": [
+    "competing-team-lead",
+    "dual-deploy-reviewer",
+    "test-lead"
+  ],
+  "trigger_reasons": {
+    "competing-team-lead": [
+      "haiku_fallback"
+    ],
+    "dual-deploy-reviewer": [
+      "haiku_fallback"
+    ],
+    "test-lead": [
+      "haiku_fallback"
+    ]
+  },
+  "budget": {
+    "cap_usd": 0.5,
+    "per_persona_estimate_usd": 0.08,
+    "max_spawnable_bench": 6,
+    "spawned_bench_count": 3,
+    "skipped_personas": [],
+    "actual_cost_usd": null,
+    "over_budget": false,
+    "errors": [],
+    "always_invoked": []
+  },
+  "personas_skipped": [],
+  "validation": [
+    {
+      "persona": "staff-engineer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "sre",
+      "findings_kept": 7,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "product-manager",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "devils-advocate",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "dual-deploy-reviewer",
+      "findings_kept": 4,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    },
+    {
+      "persona": "competing-team-lead",
+      "findings_kept": 5,
+      "findings_dropped": 0,
+      "drop_reasons": []
+    }
+  ],
+  "cache_summary": {
+    "total_input_tokens": 0,
+    "total_cache_creation_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "overall_hit_ratio": 0,
+    "personas_count": 7,
+    "observable_reduction_pct": 0,
+    "measurement_available": false,
+    "note": "Agent() response usage metadata not surfaced by Claude Code harness in this environment; cache_stats populated with nulls. See 06-CACHE-SPIKE-MEMO.md."
+  },
+  "suppressed_findings": [],
+  "synthesis": {
+    "ran": true,
+    "chair_persona": "council-chair",
+    "duration_ms": null,
+    "contradiction_count": 4,
+    "blocker_candidate_count": 7,
+    "top3_count": 1,
+    "also_raised_count": 20,
+    "missing_personas": [
+      "test-lead"
+    ],
+    "validation": {
+      "passed": true,
+      "errors": []
+    }
+  }
+}
