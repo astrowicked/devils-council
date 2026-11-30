@@ -1,7 +1,7 @@
 ---
 name: fixture-valid-core
 description: "Test fixture — well-formed core persona for validator self-tests. Not a real persona."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice

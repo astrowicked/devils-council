@@ -29,6 +29,9 @@
 #       characteristic_objections / banned_phrases; triggers empty or absent
 #   R10 `model_tier` ∈ {deep-reasoning, workhorse, cheap} required for core|bench|chair;
 #       MUST be absent for classifier (v1.3 per-persona model config)
+#   R11 if frontmatter `skills` contains scorecard-schema AND `tools` is declared:
+#       `tools` must contain Write (a persona that writes a scorecard draft needs it;
+#       absent `tools` inherits every tool and is fine). Structural, not a prose grep.
 #
 # Soft warnings (stderr only, exit code unchanged):
 #   W1  banned_phrases missing any of "consider" / "think about" / "be aware of"
@@ -471,6 +474,21 @@ validate_one() {
         deep-reasoning|workhorse|cheap) ;;
         *) errors+=("$rel: [R10] model_tier '${model_tier}' is not one of deep-reasoning|workhorse|cheap") ;;
       esac
+    fi
+  fi
+
+  # R11: a persona that preloads scorecard-schema writes a scorecard draft, so if it
+  # restricts `tools:` at all the list must include Write. Absent `tools:` inherits every
+  # tool. Keyed on the skill preload rather than body prose on purpose: a grep for
+  # "write your scorecard" is defeated by rewording (spec 002 FR-20). Frontmatter only —
+  # `skills` and `tools` never live in the sidecar.
+  local skills_type tools_type
+  skills_type=$(yaml_type "$fm" 'skills')
+  tools_type=$(yaml_type "$fm" 'tools')
+  if [ "$skills_type" = "list" ] && [ "$tools_type" = "list" ]; then
+    if yaml_list_items "$fm" 'skills' | grep -qx 'scorecard-schema' \
+       && ! yaml_list_items "$fm" 'tools' | grep -qx 'Write'; then
+      errors+=("$rel: [R11] preloads scorecard-schema but tools omits Write (the persona cannot write its scorecard draft; add Write or drop the tools restriction)")
     fi
   fi
 

@@ -67,6 +67,9 @@ expect_fail_with "$FIX_DIR/invalid-missing-fields.md"       "primary_concern"
 expect_fail_with "$FIX_DIR/invalid-undeclared-signal.md"    "not_a_real_signal_xyz"
 expect_fail_with "$FIX_DIR/invalid-too-few-objections.md"   "characteristic_objections"
 expect_fail_with "$FIX_DIR/invalid-empty-banned-phrases.md" "banned_phrases"
+# R11: preloads scorecard-schema, declares tools, tools lacks Write. The fixture body has
+# no "write your scorecard" phrase, so a prose grep cannot be what catches it.
+expect_fail_with "$FIX_DIR/invalid-no-write.md"             "Write"
 
 # ---- Empty agents/ case: required by Plan 04 hook integration ----
 # Use a temp directory with just an agents/.gitkeep so no-arg invocation hits

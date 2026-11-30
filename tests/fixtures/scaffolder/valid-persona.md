@@ -1,10 +1,11 @@
 ---
 name: fixture-scaffolder-valid
 description: "Cost-obsessed reviewer. Challenges every resource allocation that lacks a dollar figure."
-tools: [Read, Grep, Glob]
+tools: [Read, Grep, Glob, Write]
 model: inherit
 skills: [persona-voice, scorecard-schema]
 tier: bench
+model_tier: workhorse
 primary_concern: "What does this cost per request at production scale?"
 blind_spots:
   - developer_experience

@@ -1,7 +1,7 @@
 ---
 name: fixture-invalid-undeclared-signal
 description: "Test fixture — bench tier referencing a signal ID absent from lib/signals.json."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice

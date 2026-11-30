@@ -1,7 +1,7 @@
 ---
 name: fixture-invalid-too-few-objections
 description: "Test fixture — characteristic_objections has only 2 entries."
-tools: [Read, Grep]
+tools: [Read, Grep, Write]
 model: inherit
 skills:
   - persona-voice

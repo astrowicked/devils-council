@@ -271,7 +271,7 @@ The assembled file should look like:
 ---
 name: <slug>
 description: "<description generated from primary_concern>"
-tools: [Read, Grep, Glob]
+tools: [Read, Grep, Glob, Write]
 model: inherit
 skills: [persona-voice, scorecard-schema]
 tier: <tier>
@@ -395,7 +395,7 @@ subagent fields:
 ---
 name: <slug>
 description: "<description>"
-tools: [Read, Grep, Glob]
+tools: [Read, Grep, Glob, Write]
 model: inherit
 skills: [persona-voice, scorecard-schema]
 ---
