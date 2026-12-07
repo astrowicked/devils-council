@@ -53,7 +53,10 @@ assert_empty "path2 gated-on + no GSD: empty stdout (GSDI-04)" "$OUT"
 # Path 3: gated ON and GSD present. Plant a fake gsd-plan-checker.md under TMPHOME.
 touch "$TMPHOME/.claude/agents/gsd-plan-checker.md"
 OUT="$(printf '%s' "$FIXTURE_JSON" | CLAUDE_PLUGIN_OPTION_GSD_INTEGRATION=true HOME="$TMPHOME" "$WRAP" plan-checker || true)"
-assert_matches "path3 gated-on + GSD present: pointer emitted" "$OUT" '^\[devils-council:'
+# Message format changed in a4745b2 (zero-friction review suggestions); assert the
+# banner and that the suggested command carries the PLAN.md path from the prompt.
+assert_matches "path3 gated-on + GSD present: pointer emitted" "$OUT" '^\[DEVILS-COUNCIL\] Plan ready for review'
+assert_matches "path3 gated-on + GSD present: command names the plan" "$OUT" '^/devils-council:review \.planning/phases/07-hardening-injection-defense-response-workflow/07-01-PLAN\.md'
 
 echo "---"
 echo "test-hooks-gsd-guard: $pass passed, $fail failed"
