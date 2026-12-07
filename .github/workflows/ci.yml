@@ -287,6 +287,11 @@ jobs:
             echo "OpenCode tests skipped — scripts/test-opencode.sh or .opencode/ not yet present"
           fi
 
+      - name: Check .opencode/agents matches build.sh output (no persona drift)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: ./scripts/test-opencode-drift.sh
+
       - name: Run OpenCode package guardrail (v1.3 FR-11 — model-silent + entry smoke)
         shell: bash
         run: |
