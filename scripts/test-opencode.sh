@@ -27,6 +27,10 @@ echo "=== Section 1: TypeScript unit tests ==="
 if [ ! -f .opencode/plugins/signals.test.ts ] || [ ! -f .opencode/plugins/speckit-hook.test.ts ]; then
   fail "S1: Test files missing (.opencode/plugins/signals.test.ts or speckit-hook.test.ts)"
 else
+  # The plugin reads lib/model-presets.json from the package root (.opencode/lib),
+  # which is gitignored and produced by build.sh. Build first so the tests see the
+  # same layout as the published package; a fresh checkout has no .opencode/lib.
+  (cd .opencode && bash build.sh >/dev/null 2>&1) || fail "S1: build.sh failed before TS tests"
   TS_OUT=$(mktemp)
   trap 'rm -f "$TS_OUT"' EXIT
   set +e
