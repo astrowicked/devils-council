@@ -288,6 +288,7 @@ jobs:
           fi
 
       - name: Check .opencode/agents matches build.sh output (no persona drift)
+        if: ${{ !cancelled() }}
         shell: bash
         run: ./scripts/test-opencode-drift.sh
 
